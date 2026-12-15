@@ -250,3 +250,19 @@ def test_remux_file_kind_via_ffmpeg(origin, tmp_path):
         assert {st["codec_type"] for st in info["streams"]} >= {"video", "audio"}
         assert httpx.get(f"{app_url}/s/{s['id']}/remux/../../etc/passwd").status_code == 404
         assert httpx.delete(f"{app_url}/api/streams/{s['id']}").status_code == 204
+
+
+@pytest.mark.browser
+def test_unreachable_page_fails_fast():
+    if not chromium_available():
+        pytest.skip("Chromium not launchable")
+    from app.extract import NoStreamFound, browser
+
+    with socket.socket() as sock:  # a port nobody listens on
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    t0 = time.monotonic()
+    with pytest.raises(NoStreamFound, match=r"could not load page: net::ERR_CONNECTION_REFUSED") as err:
+        asyncio.run(browser.sniff(f"http://127.0.0.1:{port}/", timeout=20))
+    assert time.monotonic() - t0 < 10
+    assert "\n" not in str(err.value)  # no Playwright call log in the message

@@ -294,26 +294,29 @@ document.addEventListener("click", (e) => {
   if (b) copy($(b.dataset.copyFrom).textContent.trim(), "Channel link copied");
 });
 
+function legacyCopy(text) {
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+  document.body.append(ta);
+  ta.select();
+  ta.setSelectionRange(0, text.length);
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch {}
+  ta.remove();
+  return ok;
+}
+
+// Clipboard API first (needs a secure context and permission); fall back to
+// execCommand, which is what works on a plain-http LAN address.
 async function copy(text, done) {
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-    } else {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      ta.setAttribute("readonly", "");
-      ta.style.cssText = "position:fixed;top:0;left:0;opacity:0";
-      document.body.append(ta);
-      ta.select();
-      ta.setSelectionRange(0, text.length);
-      const ok = document.execCommand("copy");
-      ta.remove();
-      if (!ok) throw new Error();
-    }
-    toast(done);
-  } catch {
-    toast("Couldn't copy. Long-press the link to copy it.");
+  let ok = false;
+  if (navigator.clipboard && window.isSecureContext) {
+    try { await navigator.clipboard.writeText(text); ok = true; } catch {}
   }
+  if (!ok) ok = legacyCopy(text);
+  toast(ok ? done : "Couldn't copy. Long-press the link to copy it.");
 }
 
 let toastTimer;

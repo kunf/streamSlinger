@@ -57,6 +57,13 @@ PLAY_SELECTORS = (
     ".playButton", "#play", ".btn-play", "button.play", ".play",
 )
 
+# Navigation failures that mean the page itself is unreachable.
+FATAL_NAV_ERRORS = (
+    "ERR_NAME_NOT_RESOLVED", "ERR_CONNECTION_REFUSED", "ERR_ADDRESS_UNREACHABLE",
+    "ERR_INTERNET_DISCONNECTED", "ERR_NAME_RESOLUTION_FAILED", "ERR_CONNECTION_RESET",
+    "ERR_UNSAFE_PORT",
+)
+
 # Request headers that must not be replayed upstream (hop-by-hop, per-request).
 _DROP_HEADERS = {
     "host", "connection", "content-length", "range", "accept-encoding",
@@ -306,6 +313,10 @@ async def _sniff_with_browser(browser, url: str, timeout: float) -> Resolved:
     except Exception as exc:  # noqa: BLE001 - keep sniffing even if load is slow
         nav_error = exc
         log.info("navigation issue for %s: %s", url, exc)
+        if any(code in str(exc) for code in FATAL_NAV_ERRORS):
+            # Nothing to sniff on Chromium's error page; don't burn the whole timeout.
+            await context.close()
+            raise NoStreamFound(f"could not load page: {_first_line(exc)}") from exc
     loaded = True
 
     # Give autoplaying players a moment before we start clicking.
@@ -329,7 +340,7 @@ async def _sniff_with_browser(browser, url: str, timeout: float) -> Resolved:
         if nav_error is not None and "Timeout" in type(nav_error).__name__:
             raise ExtractTimeout(f"page did not load within {timeout:.0f}s")
         if nav_error is not None:
-            raise NoStreamFound(f"could not load page: {nav_error}")
+            raise NoStreamFound(f"could not load page: {_first_line(nav_error)}")
         raise NoStreamFound("no media stream was requested by the page")
 
     is_live = await probe_is_live(chosen.url, chosen.kind, chosen.headers)
@@ -341,6 +352,11 @@ async def _sniff_with_browser(browser, url: str, timeout: float) -> Resolved:
         is_live=is_live,
         headers=chosen.headers,
     )
+
+
+def _first_line(exc: Exception) -> str:
+    """Playwright errors carry a multi-line call log; keep the useful part."""
+    return (str(exc).strip().splitlines() or [type(exc).__name__])[0].removeprefix("Page.goto: ")
 
 
 async def _safe_header(response, name: str) -> str:
