@@ -2,6 +2,7 @@
 FROM python:3.12-slim-bookworm
 
 ARG VERSION=dev
+ARG REVISION=local
 LABEL org.opencontainers.image.title="StreamSlinger" \
       org.opencontainers.image.description="Paste a stream page URL, get a VLC-friendly HLS link (LAN-only)" \
       org.opencontainers.image.source="https://github.com/kunf/streamSlinger" \
@@ -19,7 +20,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PUID=99 \
     PGID=100 \
     UPDATE_YTDLP_ON_START=true \
-    STREAMSLINGER_VERSION=${VERSION}
+    STREAMSLINGER_VERSION=${VERSION} \
+    STREAMSLINGER_REVISION=${REVISION}
 
 # ffmpeg: dash/file -> HLS remux; util-linux: setpriv; libatomic1: needed by Playwright's bundled node driver
 RUN apt-get update \

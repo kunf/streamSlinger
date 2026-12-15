@@ -279,6 +279,9 @@ button, input { font: inherit; color: inherit; }
 .empty { margin-top: 14px; color: var(--ink-2); font-size: .9375rem; max-width: 52ch; }
 .empty b { color: var(--ink); font-weight: 600; }
 
+.foot { max-width: 720px; margin: 40px auto 0; font-size: .8125rem; color: var(--ink-3); }
+.foot a { color: var(--ink-2); text-underline-offset: 3px; }
+
 /* ---------- Toast ---------- */
 .toast {
   position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom));

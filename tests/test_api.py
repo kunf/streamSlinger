@@ -105,7 +105,7 @@ def unwrap(u: str) -> str:
 
 def test_health_and_placeholder(env):
     client, *_ = env
-    assert client.get("/api/health").json() == {"ok": True, "version": __version__}
+    assert client.get("/api/health").json() == {"ok": True, "version": __version__, "build": "local"}
     r = client.get("/")
     assert r.status_code == 200 and "StreamSlinger" in r.text
 

@@ -26,6 +26,9 @@ from .store import Store, Stream, utcnow_iso
 
 log = logging.getLogger("streamslinger")
 
+# Short git commit of the image (set by CI), so you can tell which build runs.
+BUILD = os.environ.get("STREAMSLINGER_REVISION", "local")[:7]
+
 DEFAULT_WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 PLACEHOLDER_HTML = """<!doctype html>
@@ -160,7 +163,7 @@ def create_app(
     # ------------------------------------------------------------------ API
     @app.get("/api/health")
     async def health():
-        return {"ok": True, "version": __version__}
+        return {"ok": True, "version": __version__, "build": BUILD}
 
     @app.get("/api/streams")
     async def list_streams(request: Request):
@@ -441,7 +444,7 @@ tr.hit td{{color:#ffb31a}}tr.bad td{{color:#ff6a58}}td:nth-child(-n+3),th{{white
 pre{{background:#070b09;padding:8px;overflow:auto;max-height:260px;font-size:12px}}
 button{{font:inherit;background:#142219;color:#e6ebe4;border:1px solid #3a4b40;border-radius:6px;padding:8px 12px;cursor:pointer}}
 button[aria-pressed]{{background:#ffb31a;color:#1a1203;border-color:#ffb31a}}</style></head>
-<body><h1>What the server saw</h1><p><a href="/">Back</a> · <a href="/debug">Refresh</a></p>{stream_html}{body}</body></html>"""
+<body><h1>What the server saw</h1><p><a href="/">Back</a> · <a href="/debug">Refresh</a> · build {BUILD}</p>{stream_html}{body}</body></html>"""
 
 
 logging.basicConfig(
