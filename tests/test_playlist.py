@@ -113,3 +113,13 @@ def test_looks_like_playlist():
     assert looks_like_playlist("http://h/a", "application/x-mpegURL")
     assert looks_like_playlist("http://h/a", "application/vnd.apple.mpegurl; charset=utf-8")
     assert not looks_like_playlist("http://h/a.ts", "video/mp2t")
+
+
+def test_ts_sync_offset_finds_packets_after_fake_image_header():
+    from app.proxy import ts_sync_offset
+
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00G" * 300  # stray 0x47 bytes inside the "image"
+    ts = (b"\x47" + b"\x10" * 187) * 8
+    assert ts_sync_offset(png + ts) == len(png)
+    assert ts_sync_offset(ts) == 0
+    assert ts_sync_offset(png) is None

@@ -141,7 +141,7 @@ function startClock() {
   const tick = () => {
     const s = Math.floor((Date.now() - t0) / 1000);
     setClock(`${pad(Math.floor(s / 60))}`, `${pad(s % 60)}`);
-    if (s === 10) el.sub.textContent = `Still looking. Sports sites can take up to 25 seconds.${keep}`;
+    if (s === 10) el.sub.textContent = `Still looking. Sports sites can take up to a minute.${keep}`;
   };
   tick();
   clockTimer = setInterval(tick, 250);
@@ -233,11 +233,15 @@ async function send(raw) {
     setClock("--", "--");
     renderBoard();
     const msg = {
-      no_stream_found: "No playable video found on that page. If it needs a click to start, open the actual player page and paste that link instead.",
+      no_stream_found: "No playable video found on that page. If the player sits inside another page, open just the player and paste that link. See what the server saw:",
       timeout: "The page took too long to give up its video. Try again, or paste the player page directly.",
       invalid_url: "The server rejected that address. Check the link and try again.",
     }[e.code] || e.message;
     showMsg(msg, "error");
+    if (e.code === "no_stream_found" || e.code === "timeout") {
+      const a = Object.assign(document.createElement("a"), { href: "/debug", target: "_blank", rel: "noopener", textContent: "screenshot and network log" });
+      el.msg.append(" ", a);
+    }
     if (e.code === "offline") setStatus("down", "Server offline");
   }
 }

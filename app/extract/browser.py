@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import glob
+import json
 import logging
 import os
 import time
@@ -20,7 +21,22 @@ from . import AD_MEDIA_HINTS, ExtractTimeout, NoStreamFound, Resolved, kind_from
 
 log = logging.getLogger(__name__)
 
-SNIFF_TIMEOUT = float(os.environ.get("SNIFF_TIMEOUT", "25"))
+SNIFF_TIMEOUT = float(os.environ.get("SNIFF_TIMEOUT", "35"))
+# Responses whose body we peek at for a disguised HLS playlist (#EXTM3U).
+_PEEK_TYPES = {"xhr", "fetch", "other", "media", "image", "script", "stylesheet"}
+_PEEK_MAX_BYTES = 2_000_000
+
+# Hide the usual automation giveaways; many stream sites refuse to start the
+# player (or redirect) when they detect a headless/automated browser.
+STEALTH_JS = """
+Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
+window.chrome = window.chrome || {runtime: {}};
+Object.defineProperty(navigator, 'languages', {get: () => ['en-US', 'en']});
+Object.defineProperty(navigator, 'plugins', {get: () => [1, 2, 3, 4, 5]});
+const _q = window.navigator.permissions && window.navigator.permissions.query;
+if (_q) window.navigator.permissions.query = (p) => p && p.name === 'notifications'
+  ? Promise.resolve({state: Notification.permission}) : _q(p);
+"""
 MAX_CONCURRENT_SNIFFS = int(os.environ.get("SNIFF_CONCURRENCY", "2"))
 
 USER_AGENT = os.environ.get(
@@ -141,6 +157,12 @@ async def launch_browser(pw):
     if explicit:
         return await pw.chromium.launch(executable_path=explicit, args=args)
     try:
+        # "chromium" channel = the full browser in new headless mode, which
+        # looks like regular Chrome; the default is the stripped headless shell.
+        return await pw.chromium.launch(channel="chromium", args=args)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         return await pw.chromium.launch(args=args)
     except Exception as first_error:  # noqa: BLE001
         for exe in _fallback_executables():
@@ -178,7 +200,11 @@ async def _click_play(page) -> None:
     # on whatever is deepest at that point, including nested iframes.
     best, best_area = None, 0.0
     for frame in frames:
-        selector = "video" if frame is not page.main_frame else "video, iframe"
+        selector = (
+            "video, [id*='player' i], [class*='player' i], [class*='jwplayer' i], [class*='video-js' i]"
+            if frame is not page.main_frame
+            else "video, iframe, [id*='player' i], [class*='player' i]"
+        )
         try:
             handles = await frame.query_selector_all(selector)
         except Exception:  # noqa: BLE001
@@ -188,7 +214,7 @@ async def _click_play(page) -> None:
                 box = await h.bounding_box()
             except Exception:  # noqa: BLE001
                 box = None
-            if box and box["width"] * box["height"] > best_area:
+            if box and box["width"] >= 200 and box["height"] >= 120 and box["width"] * box["height"] > best_area:
                 best, best_area = box, box["width"] * box["height"]
     vp = page.viewport_size or {"width": 1280, "height": 720}
     if best:
@@ -229,7 +255,9 @@ async def _sniff_with_browser(browser, url: str, timeout: float) -> Resolved:
         ignore_https_errors=True,
         locale="en-US",
     )
+    await context.add_init_script(STEALTH_JS)
     cap = _Capture()
+    netlog: list[dict] = []
     page = await context.new_page()
     origin_host = urlsplit(url).hostname
     loaded = False
@@ -289,12 +317,35 @@ async def _sniff_with_browser(browser, url: str, timeout: float) -> Resolved:
         await consider(request, kind_from_url(request.url))
 
     async def on_response(response):
+        ct = (await _safe_header(response, "content-type")).lower()
+        if len(netlog) < 300:
+            try:
+                rtype = response.request.resource_type
+            except Exception:  # noqa: BLE001
+                rtype = "?"
+            netlog.append({"status": response.status, "type": rtype, "content_type": ct[:60], "url": response.url[:400]})
         # Manifests without a telltale extension: classify by content type.
         if kind_from_url(response.url) is not None:
             return
-        ct = (await _safe_header(response, "content-type")).lower()
         if "mpegurl" in ct or "dash+xml" in ct:
             await consider(response.request, kind_from_url(response.url, ct))
+            return
+        # Disguised playlists (served as .png/.txt/.js/json, octet-stream...):
+        # peek at the body for the HLS signature.
+        if cap.manifest is not None or response.status != 200 or "html" in ct or "video/" in ct:
+            return
+        try:
+            if response.request.resource_type not in _PEEK_TYPES:
+                return
+            length = int(await _safe_header(response, "content-length") or 0)
+            if length > _PEEK_MAX_BYTES:
+                return
+            body = await response.body()
+        except Exception:  # noqa: BLE001 - body not available (redirect, aborted...)
+            return
+        if body[:64].lstrip(b"\xef\xbb\xbf \r\n\t").startswith(b"#EXTM3U"):
+            log.info("sniffer found disguised HLS playlist %s (content-type %r)", response.url, ct)
+            await consider(response.request, "hls")
 
     async def on_page(new_page):
         if new_page is not page:  # popup / new tab: almost always an ad
@@ -334,6 +385,8 @@ async def _sniff_with_browser(browser, url: str, timeout: float) -> Resolved:
         title = await asyncio.wait_for(page.title(), 2)
     except Exception:  # noqa: BLE001
         pass
+    if chosen is None:
+        await _save_failure(page, url, title, netlog)
     await context.close()
 
     if chosen is None:
@@ -352,6 +405,40 @@ async def _sniff_with_browser(browser, url: str, timeout: float) -> Resolved:
         is_live=is_live,
         headers=chosen.headers,
     )
+
+
+def debug_dir():
+    from ..store import resolve_config_dir
+
+    return resolve_config_dir() / "debug"
+
+
+async def _save_failure(page, url: str, title: str, netlog: list[dict]) -> None:
+    """Keep a screenshot + network log of the last failed sniff for /debug."""
+    try:
+        d = debug_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        try:
+            await page.screenshot(path=str(d / "last-failure.png"), timeout=5000)
+        except Exception:  # noqa: BLE001
+            (d / "last-failure.png").unlink(missing_ok=True)
+        frames = []
+        for f in page.frames:
+            try:
+                frames.append(f.url[:400])
+            except Exception:  # noqa: BLE001
+                pass
+        info = {
+            "source_url": url,
+            "final_url": page.url[:400],
+            "title": title,
+            "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "frames": frames,
+            "responses": netlog,
+        }
+        (d / "last-failure.json").write_text(json.dumps(info, indent=1), "utf-8")
+    except Exception as exc:  # noqa: BLE001 - debugging aid only
+        log.warning("could not save sniff debug info: %s", exc)
 
 
 def _first_line(exc: Exception) -> str:

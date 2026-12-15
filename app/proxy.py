@@ -97,6 +97,20 @@ def rewrite_playlist(text: str, base_url: str, wrap: Callable[[str], str]) -> st
     return "\n".join(out) + "\n"
 
 
+IMAGE_MAGICS = (b"\x89PNG", b"GIF8", b"\xff\xd8\xff", b"BM")
+
+
+def ts_sync_offset(data: bytes, packets: int = 5) -> int | None:
+    """Offset of the first MPEG-TS packet (0x47 every 188 bytes), if any."""
+    limit = len(data) - 188 * packets
+    i = data.find(b"\x47")
+    while 0 <= i <= limit:
+        if all(data[i + 188 * k] == 0x47 for k in range(packets)):
+            return i
+        i = data.find(b"\x47", i + 1)
+    return None
+
+
 def looks_like_playlist(url: str, content_type: str) -> bool:
     ct = content_type.lower()
     return "mpegurl" in ct or urlsplit(url).path.lower().endswith((".m3u8", ".m3u"))
@@ -230,6 +244,23 @@ class Relay:
                 await resp.aclose()
             return rewrite(b"".join(chunks))
 
+        # Some stream sites disguise MPEG-TS segments as images by putting a
+        # small PNG/JPEG/GIF in front of them. VLC chokes on that, so cut it off.
+        disguised = False
+        whole = range_header is None or range_header.replace(" ", "").lower() == "bytes=0-"
+        if whole and first.startswith(IMAGE_MAGICS):
+            while len(first) < 64 * 1024:
+                try:
+                    more = await raw.__anext__()
+                except (StopAsyncIteration, httpx.HTTPError):
+                    break
+                first += more
+            offset = ts_sync_offset(first)
+            if offset is not None:
+                first, disguised = first[offset:], True
+        elif first[:1] == b"\x47":
+            disguised = "image/" in resp.headers.get("content-type", "")
+
         async def body():
             if first:
                 yield first
@@ -237,12 +268,14 @@ class Relay:
                 yield chunk
 
         headers = {k: resp.headers[k] for k in PASS_HEADERS if k in resp.headers}
-        if headers.pop("content-encoding", "identity").lower() != "identity":
+        if headers.pop("content-encoding", "identity").lower() != "identity" or disguised:
             headers.pop("content-length", None)
             headers.pop("content-range", None)
+        if disguised:
+            headers["content-type"] = "video/mp2t"
         return StreamingResponse(
             body(),
-            status_code=resp.status_code,
+            status_code=200 if disguised else resp.status_code,
             headers=headers,
             background=BackgroundTask(resp.aclose),
         )

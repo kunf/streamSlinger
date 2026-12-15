@@ -62,7 +62,8 @@ Every stream also gets its own direct link (the copy button in *Recent*) if you 
 | `PORT` | `8088` | Port the web UI and stream relay listen on |
 | `PUID` / `PGID` | `99` / `100` | User/group that owns `/config` (Unraid's nobody:users) |
 | `UPDATE_YTDLP_ON_START` | `true` | Updates yt-dlp on every start. Site extractors break often; keep this on. |
-| `CONFIG_DIR` | `/config` | Where the stream history (`streams.json`) lives |
+| `CONFIG_DIR` | `/config` | Where the stream history (`streams.json`) and the last failure's debug screenshot live |
+| `SNIFF_TIMEOUT` | `35` | Seconds the headless browser spends looking for the video on a page |
 
 ---
 
@@ -70,7 +71,7 @@ Every stream also gets its own direct link (the copy button in *Recent*) if you 
 
 | Symptom | Try |
 |---|---|
-| "No playable video found" | Open the stream page in your browser, find the page that holds just the player (often an iframe or "Link 1 / Link 2" pages), and paste that link instead. |
+| "No playable video found" | Tap **screenshot and network log** under the error, or open `http://<unraid-ip>:8088/debug`. It shows what the server's browser saw on the last failed page and every network request it made, with likely video requests highlighted. If the player sits inside another page, paste the player page's own link instead (often an iframe or a "Link 1 / Link 2" page). |
 | Twitch stopped working | Restart the container. It picks up the newest yt-dlp at startup. |
 | VLC plays the old stream | Press back in VLC and pick the channel again. VLC doesn't reload a playlist mid-play. |
 | VLC shows an error right away | Check that the Apple TV and Unraid are on the same network and that `http://<unraid-ip>:8088/live.m3u8` opens in a desktop VLC. |
