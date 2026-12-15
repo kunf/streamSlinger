@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>StreamSlinger</Name>
+  <Repository>ghcr.io/kunf/streamslinger:latest</Repository>
+  <Registry>https://github.com/kunf/streamSlinger/pkgs/container/streamslinger</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/kunf/streamSlinger/issues</Support>
+  <Project>https://github.com/kunf/streamSlinger</Project>
+  <Overview>StreamSlinger turns a stream web page into a link VLC can play. Paste a Twitch channel/VOD URL or a sports streaming site URL into the web UI and StreamSlinger extracts the underlying HLS/DASH stream (yt-dlp, or a headless Chromium sniffer for sites with iframes, popups and referer-protected streams), then re-serves it through a local proxy with the right headers. Paste the resulting http://[IP]:8088/live.m3u8 link into VLC on Apple TV (or any player). LAN-only, no authentication - do not expose it to the internet.</Overview>
+  <Category>MediaServer:Video</Category>
+  <WebUI>http://[IP]:[PORT:8088]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/kunf/streamSlinger/main/unraid/streamslinger.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/kunf/streamSlinger/main/web/icon.png</Icon>
+  <ExtraParams>--shm-size=1g</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <Requires/>
+  <Config Name="WebUI Port" Target="8088" Default="8088" Mode="tcp" Description="Web UI and stream proxy port. VLC links point here." Type="Port" Display="always" Required="true" Mask="false">8088</Config>
+  <Config Name="AppData" Target="/config" Default="/mnt/user/appdata/streamslinger" Mode="rw" Description="Stream history and settings." Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/streamslinger</Config>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="User ID the app runs as (Unraid default: 99 = nobody)." Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Group ID the app runs as (Unraid default: 100 = users)." Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+  <Config Name="Update yt-dlp on start" Target="UPDATE_YTDLP_ON_START" Default="true" Mode="" Description="Upgrade yt-dlp from PyPI at each container start (site extractors break often). Fails silently when offline." Type="Variable" Display="advanced" Required="false" Mask="false">true</Config>
+</Container>

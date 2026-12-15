@@ -1,0 +1,12 @@
+[project]
+name = "streamslinger"
+version = "0.1.0"
+description = "Paste a streaming page URL, get a VLC-friendly HLS link (LAN-only)."
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "browser: needs a launchable Chromium (Playwright)",
+    "ffmpeg: needs ffmpeg/ffprobe on PATH",
+]

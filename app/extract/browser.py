@@ -1,0 +1,363 @@
+"""Headless-Chromium network sniffer (Playwright, async).
+
+Loads the page like a real browser, walks into (nested) iframes, tries to start
+playback, closes ad popups, and captures the first media manifest request
+together with the exact headers Chromium sent with it (Referer, Origin,
+User-Agent, Cookie, ...). Those headers are later replayed by the proxy.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import glob
+import logging
+import os
+import re
+import time
+from dataclasses import dataclass, field
+from urllib.parse import urlsplit
+
+from . import ExtractTimeout, NoStreamFound, Resolved, kind_from_url, probe_is_live
+
+log = logging.getLogger(__name__)
+
+SNIFF_TIMEOUT = float(os.environ.get("SNIFF_TIMEOUT", "25"))
+MAX_CONCURRENT_SNIFFS = int(os.environ.get("SNIFF_CONCURRENCY", "2"))
+
+USER_AGENT = os.environ.get(
+    "SNIFF_USER_AGENT",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+)
+
+# Cheap ad/popup/tracker blocking by registrable-domain suffix. Not meant to
+# be complete - just enough to keep the page fast and the popups away.
+AD_DOMAINS: tuple[str, ...] = (
+    "doubleclick.net", "googlesyndication.com", "googleadservices.com",
+    "google-analytics.com", "googletagmanager.com", "googletagservices.com",
+    "adservice.google.com", "amazon-adsystem.com", "adnxs.com", "criteo.com",
+    "rubiconproject.com", "pubmatic.com", "openx.net", "taboola.com",
+    "outbrain.com", "mgid.com", "popads.net", "popcash.net", "propellerads.com",
+    "adsterra.com", "exoclick.com", "juicyads.com", "trafficjunky.net",
+    "onclickads.net", "onclickperformance.com", "hilltopads.net", "a-ads.com",
+    "admaven.com", "ad-maven.com", "clickadu.com", "adskeeper.com",
+    "bidvertiser.com", "histats.com", "mc.yandex.ru", "scorecardresearch.com",
+    "quantserve.com", "facebook.net", "connect.facebook.net", "hotjar.com",
+    "rtmark.net", "dtscout.com", "adcash.com", "revcontent.com",
+    "zeropark.com", "pushwhy.com", "richpush.co", "monetag.com",
+    "highperformanceformat.com", "profitablecpmrate.com", "effectivegatecpm.com",
+) + tuple(d.strip() for d in os.environ.get("SNIFF_BLOCK_DOMAINS", "").split(",") if d.strip())
+
+# Media URLs that look like ad creatives rather than the actual stream.
+AD_MEDIA_HINTS = re.compile(r"/ads?/|preroll|vast|advert|creative|doubleclick", re.I)
+
+# Typical play-button selectors of common web players (video.js, JW Player,
+# Clappr, Plyr, Flowplayer, MediaElement, generic).
+PLAY_SELECTORS = (
+    ".vjs-big-play-button", ".jw-icon-display", ".jw-display-icon-container",
+    ".plyr__control--overlaid", "[data-plyr='play']", ".fp-play", ".fp-ui",
+    ".mejs__overlay-button", ".play-wrapper", ".clappr-player .play",
+    "button[aria-label*='play' i]", "[title*='play' i]", ".play-button",
+    ".playButton", "#play", ".btn-play", "button.play", ".play",
+)
+
+# Request headers that must not be replayed upstream (hop-by-hop, per-request).
+_DROP_HEADERS = {
+    "host", "connection", "content-length", "range", "accept-encoding",
+    "if-range", "if-none-match", "if-modified-since", "upgrade",
+    "proxy-connection", "keep-alive", "transfer-encoding", "te",
+}
+
+
+def _host_in(url: str, domains: tuple[str, ...]) -> bool:
+    host = (urlsplit(url).hostname or "").lower()
+    return any(host == d or host.endswith("." + d) for d in domains)
+
+
+def clean_headers(headers: dict[str, str]) -> dict[str, str]:
+    """Keep the headers worth replaying; normalise names to Title-Case."""
+    out = {}
+    for name, value in headers.items():
+        lname = name.lower()
+        if lname.startswith(":") or lname in _DROP_HEADERS:
+            continue
+        out["-".join(p.capitalize() for p in lname.split("-"))] = value
+    return out
+
+
+@dataclass
+class _Candidate:
+    url: str
+    kind: str
+    headers: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class _Capture:
+    manifest: _Candidate | None = None  # hls / dash
+    file: _Candidate | None = None  # progressive media, lower priority
+    found: asyncio.Event = field(default_factory=asyncio.Event)
+    file_found_at: float | None = None
+
+
+_semaphores: dict[int, asyncio.Semaphore] = {}
+
+
+def _semaphore() -> asyncio.Semaphore:
+    # One semaphore per event loop (tests run several loops).
+    loop = asyncio.get_running_loop()
+    return _semaphores.setdefault(id(loop), asyncio.Semaphore(MAX_CONCURRENT_SNIFFS))
+
+
+def _fallback_executables() -> list[str]:
+    patterns = [
+        "/opt/pw-browsers/chromium-*/chrome-linux*/chrome",
+        "/ms-playwright/chromium-*/chrome-linux*/chrome",
+        os.path.expanduser("~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome"),
+        "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome",
+    ]
+    found: list[str] = []
+    for pat in patterns:
+        found.extend(sorted(glob.glob(pat), reverse=True))
+    return [p for p in found if os.access(p, os.X_OK)]
+
+
+async def launch_browser(pw):
+    """Launch Chromium: ``$CHROMIUM_PATH`` > Playwright default > any found binary."""
+    args = [
+        "--autoplay-policy=no-user-gesture-required",
+        "--mute-audio",
+        "--disable-blink-features=AutomationControlled",
+        "--disable-dev-shm-usage",
+        # No phoning home (component updates, safe-browsing lists, ...).
+        "--disable-component-update",
+        "--disable-background-networking",
+        "--no-first-run",
+    ]
+    explicit = os.environ.get("CHROMIUM_PATH")
+    if explicit:
+        return await pw.chromium.launch(executable_path=explicit, args=args)
+    try:
+        return await pw.chromium.launch(args=args)
+    except Exception as first_error:  # noqa: BLE001
+        for exe in _fallback_executables():
+            try:
+                return await pw.chromium.launch(executable_path=exe, args=args)
+            except Exception:  # noqa: BLE001
+                continue
+        raise first_error
+
+
+async def _click_play(page) -> None:
+    """One round of "make it play": play() videos, click play buttons, click
+    the centre of the biggest player."""
+    frames = [f for f in page.frames if not f.is_detached()]
+    for frame in frames:
+        try:
+            await frame.evaluate(
+                "() => document.querySelectorAll('video').forEach(v => {"
+                " v.muted = true; const p = v.play(); if (p) p.catch(() => {}); })"
+            )
+        except Exception:  # noqa: BLE001 - frames come and go
+            pass
+    for frame in frames:
+        for sel in PLAY_SELECTORS:
+            try:
+                loc = frame.locator(sel).first
+                if await loc.count() and await loc.is_visible():
+                    await loc.click(timeout=1000)
+                    break
+            except Exception:  # noqa: BLE001
+                continue
+
+    # Real mouse click at the centre of the largest <video> in any frame, or
+    # the largest top-level <iframe>. A real click at page coordinates lands
+    # on whatever is deepest at that point, including nested iframes.
+    best, best_area = None, 0.0
+    for frame in frames:
+        selector = "video" if frame is not page.main_frame else "video, iframe"
+        try:
+            handles = await frame.query_selector_all(selector)
+        except Exception:  # noqa: BLE001
+            continue
+        for h in handles:
+            try:
+                box = await h.bounding_box()
+            except Exception:  # noqa: BLE001
+                box = None
+            if box and box["width"] * box["height"] > best_area:
+                best, best_area = box, box["width"] * box["height"]
+    vp = page.viewport_size or {"width": 1280, "height": 720}
+    if best:
+        x, y = best["x"] + best["width"] / 2, best["y"] + best["height"] / 2
+    else:
+        x, y = vp["width"] / 2, vp["height"] / 2
+    if 0 <= x <= vp["width"] and 0 <= y <= vp["height"]:
+        try:
+            await page.mouse.click(x, y)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+async def sniff(url: str, timeout: float | None = None) -> Resolved:
+    """Load ``url`` in headless Chromium and capture the stream it plays."""
+    try:
+        from playwright.async_api import async_playwright
+    except ImportError as exc:  # pragma: no cover - dependency is required
+        raise NoStreamFound("browser sniffer unavailable (playwright not installed)") from exc
+
+    timeout = SNIFF_TIMEOUT if timeout is None else timeout
+    async with _semaphore():
+        async with async_playwright() as pw:
+            browser = await launch_browser(pw)
+            try:
+                return await _sniff_with_browser(browser, url, timeout)
+            finally:
+                await browser.close()
+
+
+async def _sniff_with_browser(browser, url: str, timeout: float) -> Resolved:
+    deadline = time.monotonic() + timeout
+    remaining = lambda: max(0.0, deadline - time.monotonic())  # noqa: E731
+
+    context = await browser.new_context(
+        user_agent=USER_AGENT,
+        viewport={"width": 1280, "height": 720},
+        ignore_https_errors=True,
+        locale="en-US",
+    )
+    cap = _Capture()
+    page = await context.new_page()
+    origin_host = urlsplit(url).hostname
+    loaded = False
+
+    async def route_handler(route):
+        req = route.request
+        if _host_in(req.url, AD_DOMAINS):
+            try:
+                return await route.abort()
+            except Exception:  # noqa: BLE001
+                return
+        # Once loaded, don't let ad clicks navigate the main page off-site.
+        if loaded and req.is_navigation_request() and urlsplit(req.url).hostname != origin_host:
+            try:
+                is_main = req.frame == page.main_frame
+            except Exception:  # noqa: BLE001 - popup navigations have no frame yet
+                is_main = False
+            if is_main:
+                return await route.abort()
+        try:
+            await route.continue_()
+        except Exception:  # noqa: BLE001 - page/popup closed meanwhile
+            pass
+
+    await context.route("**/*", route_handler)
+
+    async def consider(request, kind: str | None) -> None:
+        if kind is None or _host_in(request.url, AD_DOMAINS):
+            return
+        if kind == "file" and (request.resource_type != "media" or AD_MEDIA_HINTS.search(request.url)):
+            return
+        if kind != "file" and cap.manifest is not None:
+            return
+        if kind == "file" and (cap.file is not None or cap.manifest is not None):
+            return
+        try:
+            headers = clean_headers(await request.all_headers())
+        except Exception:  # noqa: BLE001 - request may be gone already
+            headers = clean_headers(request.headers)
+        if "Cookie" not in headers:
+            try:
+                cookies = await context.cookies([request.url])
+                if cookies:
+                    headers["Cookie"] = "; ".join(f"{c['name']}={c['value']}" for c in cookies)
+            except Exception:  # noqa: BLE001
+                pass
+        cand = _Candidate(request.url, kind, headers)
+        if kind == "file":
+            if cap.file is None:
+                cap.file, cap.file_found_at = cand, time.monotonic()
+        elif cap.manifest is None:
+            cap.manifest = cand
+            cap.found.set()
+        log.info("sniffer captured %s %s", kind, request.url)
+
+    async def on_request(request):
+        await consider(request, kind_from_url(request.url))
+
+    async def on_response(response):
+        # Manifests without a telltale extension: classify by content type.
+        if kind_from_url(response.url) is not None:
+            return
+        ct = (await _safe_header(response, "content-type")).lower()
+        if "mpegurl" in ct or "dash+xml" in ct:
+            await consider(response.request, kind_from_url(response.url, ct))
+
+    async def on_page(new_page):
+        if new_page is not page:  # popup / new tab: almost always an ad
+            try:
+                await new_page.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    context.on("request", on_request)
+    context.on("response", on_response)
+    context.on("page", on_page)
+
+    nav_error: Exception | None = None
+    try:
+        await page.goto(url, wait_until="domcontentloaded", timeout=max(1000, remaining() * 1000 * 0.8))
+    except Exception as exc:  # noqa: BLE001 - keep sniffing even if load is slow
+        nav_error = exc
+        log.info("navigation issue for %s: %s", url, exc)
+    loaded = True
+
+    # Give autoplaying players a moment before we start clicking.
+    await _wait(cap.found, min(3.0, remaining()))
+    while not cap.found.is_set() and remaining() > 0:
+        # A progressive file was seen a while ago and no manifest followed: use it.
+        if cap.file_found_at is not None and time.monotonic() - cap.file_found_at > 4:
+            break
+        await _click_play(page)
+        await _wait(cap.found, min(3.0, remaining()))
+
+    chosen = cap.manifest or cap.file
+    title = ""
+    try:
+        title = await asyncio.wait_for(page.title(), 2)
+    except Exception:  # noqa: BLE001
+        pass
+    await context.close()
+
+    if chosen is None:
+        if nav_error is not None and "Timeout" in type(nav_error).__name__:
+            raise ExtractTimeout(f"page did not load within {timeout:.0f}s")
+        if nav_error is not None:
+            raise NoStreamFound(f"could not load page: {nav_error}")
+        raise NoStreamFound("no media stream was requested by the page")
+
+    is_live = await probe_is_live(chosen.url, chosen.kind, chosen.headers)
+    return Resolved(
+        url=chosen.url,
+        kind=chosen.kind,
+        method="browser",
+        title=title or urlsplit(url).hostname or "",
+        is_live=is_live,
+        headers=chosen.headers,
+    )
+
+
+async def _safe_header(response, name: str) -> str:
+    try:
+        return await response.header_value(name) or ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+async def _wait(event: asyncio.Event, seconds: float) -> None:
+    if seconds <= 0:
+        return
+    try:
+        await asyncio.wait_for(event.wait(), seconds)
+    except asyncio.TimeoutError:
+        pass
