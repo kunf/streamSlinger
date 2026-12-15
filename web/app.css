@@ -241,6 +241,7 @@ button, input { font: inherit; color: inherit; }
 .hint { margin-top: 8px; font-size: .8125rem; color: var(--ink-3); }
 .msg { margin-top: 8px; font-size: .9375rem; color: var(--ink); }
 .msg[data-tone="error"] { color: var(--red); }
+.msg a { color: var(--ink); text-underline-offset: 3px; }
 
 /* ---------- Recent ---------- */
 .recent { margin-top: 40px; }

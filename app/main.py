@@ -286,6 +286,30 @@ def create_app(
     async def remux_segment(stream_id: str, name: str):
         return get_relay().remuxer.segment(stream_id, name)
 
+    # ---------------------------------------------------------------- debug
+    # What the headless browser saw on the last page where no stream was found.
+    @app.get("/api/debug/last")
+    async def debug_last_json():
+        from .extract.browser import debug_dir
+
+        f = debug_dir() / "last-failure.json"
+        if not f.is_file():
+            return error(404, "not_found", "no failed lookup recorded yet")
+        return Response(f.read_bytes(), media_type="application/json")
+
+    @app.get("/api/debug/last.png")
+    async def debug_last_png():
+        from .extract.browser import debug_dir
+
+        f = debug_dir() / "last-failure.png"
+        if not f.is_file():
+            return error(404, "not_found", "no screenshot recorded")
+        return Response(f.read_bytes(), media_type="image/png", headers={"Cache-Control": "no-store"})
+
+    @app.get("/debug", response_class=HTMLResponse)
+    async def debug_page():
+        return render_debug_page()
+
     # ------------------------------------------------------------------ web
     wdir = Path(web_dir or os.environ.get("WEB_DIR") or DEFAULT_WEB_DIR)
     if (wdir / "index.html").is_file():
@@ -298,6 +322,45 @@ def create_app(
             return PLACEHOLDER_HTML
 
     return app
+
+
+_MEDIA_HINT = re.compile(r"\.(m3u8|mpd|mp4|ts|m4s)(\?|$)|mpegurl|dash|/hls/|playlist|manifest|chunklist|master", re.I)
+
+
+def render_debug_page() -> str:
+    """Small self-contained page: screenshot + network log of the last failure."""
+    import html
+    import json
+
+    from .extract.browser import debug_dir
+
+    f = debug_dir() / "last-failure.json"
+    if not f.is_file():
+        body = "<p>No failed lookup recorded yet.</p>"
+    else:
+        info = json.loads(f.read_text("utf-8"))
+        rows = []
+        for r in info.get("responses", []):
+            hit = bool(_MEDIA_HINT.search(r.get("url", "") + " " + r.get("content_type", "")))
+            rows.append(
+                f"<tr class='{'hit' if hit else ''}'><td>{r.get('status')}</td><td>{html.escape(r.get('type', ''))}</td>"
+                f"<td>{html.escape(r.get('content_type', ''))}</td><td>{html.escape(r.get('url', ''))}</td></tr>"
+            )
+        frames = "".join(f"<li>{html.escape(u)}</li>" for u in info.get("frames", []))
+        body = (
+            f"<p><b>Page:</b> {html.escape(info.get('source_url', ''))}<br><b>Ended on:</b> {html.escape(info.get('final_url', ''))}"
+            f"<br><b>Title:</b> {html.escape(info.get('title', ''))}<br><b>When:</b> {html.escape(info.get('time', ''))} (UTC)</p>"
+            f"<img src='/api/debug/last.png?t={html.escape(info.get('time', ''))}' alt='Screenshot of the page as the server saw it'>"
+            f"<h2>Frames</h2><ol>{frames}</ol>"
+            f"<h2>Network ({len(rows)} responses; likely media highlighted)</h2>"
+            f"<table><tr><th>Status</th><th>Type</th><th>Content-Type</th><th>URL</th></tr>{''.join(rows)}</table>"
+        )
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>StreamSlinger: last failed lookup</title>
+<style>body{{margin:0;padding:16px;background:#0b100d;color:#e6ebe4;font:14px/1.5 system-ui,sans-serif}}
+h1{{font-size:18px}}h2{{font-size:15px;margin-top:24px}}a{{color:#ffb31a}}img{{max-width:100%;border:6px solid #1d2721;border-radius:6px}}
+table{{border-collapse:collapse;width:100%;font:12px/1.4 ui-monospace,monospace}}td,th{{border-bottom:1px solid #26342c;padding:4px 6px;text-align:left;vertical-align:top;word-break:break-all}}
+tr.hit td{{color:#ffb31a}}</style></head><body><h1>What the server saw</h1><p><a href="/">Back</a></p>{body}</body></html>"""
 
 
 logging.basicConfig(
