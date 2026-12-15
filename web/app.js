@@ -126,6 +126,7 @@ async function refresh() {
     state.items = data.items || [];
     state.liveId = data.live_id ?? null;
     setStatus("ok", "Server ready");
+    if (!state.build) api("/api/health").then((h) => { state.build = h.build; el.status.title = `Build ${h.build}`; $("build").textContent = `Build ${h.build} · `; }).catch(() => {});
     render();
   } catch (e) {
     setStatus("down", "Server offline");
