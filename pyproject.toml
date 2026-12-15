@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 markers = [
     "browser: needs a launchable Chromium (Playwright)",
     "ffmpeg: needs ffmpeg/ffprobe on PATH",
