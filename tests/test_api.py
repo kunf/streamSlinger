@@ -113,7 +113,7 @@ def test_health_and_placeholder(env):
 def test_create_stream_shape(env):
     client, _, resolver = env
     s = add(client)
-    assert set(s) == {"id", "source_url", "title", "kind", "method", "is_live", "created_at", "play_url", "live_url"}
+    assert set(s) == {"id", "source_url", "title", "kind", "method", "is_live", "created_at", "mode", "play_url", "live_url"}
     assert s["play_url"] == f"http://tv.lan:8088/s/{s['id']}/index.m3u8"
     assert s["live_url"] == "http://tv.lan:8088/live.m3u8"
     assert (s["kind"], s["method"], s["title"], s["is_live"]) == ("hls", "yt-dlp", "Big Match", True)

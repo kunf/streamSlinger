@@ -42,11 +42,13 @@ class Stream:
     method: str  # "yt-dlp" | "browser"
     is_live: bool
     created_at: str
+    # "auto" | "direct" | "remux": how the stream is handed to VLC (see proxy.Relay.use_remux)
+    mode: str = "auto"
     # --- server-side only, never returned by the API ---
     upstream_url: str = ""
     headers: dict[str, str] = field(default_factory=dict)
 
-    PUBLIC_FIELDS = ("id", "source_url", "title", "kind", "method", "is_live", "created_at")
+    PUBLIC_FIELDS = ("id", "source_url", "title", "kind", "method", "is_live", "created_at", "mode")
 
     def public(self, base_url: str) -> dict[str, Any]:
         """API representation; ``base_url`` is e.g. ``http://192.168.1.5:8088``."""
@@ -139,6 +141,7 @@ class Store:
             existing = next((s for s in self._items if s.source_url == stream.source_url), None)
             if existing is not None:
                 stream.id = existing.id
+                stream.mode = existing.mode
                 self._items.remove(existing)
             else:
                 taken = {s.id for s in self._items}
@@ -173,6 +176,15 @@ class Store:
                 self.live_id = None
             self._save()
             return True
+
+    def set_mode(self, stream_id: str, mode: str) -> Stream | None:
+        with self._lock:
+            s = self.get(stream_id)
+            if s is None:
+                return None
+            s.mode = mode
+            self._save()
+            return s
 
     def set_live(self, stream_id: str) -> Stream | None:
         with self._lock:

@@ -7,6 +7,11 @@
   ``Range`` forwarded.
 * DASH / progressive files: remuxed on the fly to HLS by ffmpeg (``-c copy``)
   into a temp dir, so VLC always gets the same ``index.m3u8`` URL shape.
+* Compatibility mode (HLS found by the browser sniffer, or forced per stream):
+  ffmpeg reads this relay's own direct playlist (so header injection and
+  segment cleaning still apply), keeps the best video + its audio, and
+  writes one plain local HLS stream with audio and video muxed together.
+  It also keeps reloading the live playlist through upstream hiccups.
 """
 
 from __future__ import annotations
@@ -19,6 +24,7 @@ import re
 import shutil
 import tempfile
 import time
+from collections import deque
 from pathlib import Path
 from typing import Awaitable, Callable
 from urllib.parse import urljoin, urlsplit
@@ -61,6 +67,33 @@ def proxied_url(prefix: str, upstream: str) -> str:
 
 # ---------------------------------------------------------- playlist rewrite
 _URI_ATTR = re.compile(r'URI="([^"]*)"')
+
+
+_BANDWIDTH = re.compile(r"BANDWIDTH=(\d+)")
+
+
+def best_variant_only(text: str) -> str:
+    """Reduce a master playlist to its highest-bandwidth variant (renditions
+    such as separate audio are kept), so ffmpeg doesn't download every
+    quality at once. Media playlists are returned unchanged."""
+    lines = text.splitlines()
+    variants = [i for i, l in enumerate(lines) if l.startswith("#EXT-X-STREAM-INF")]
+    if len(variants) <= 1:
+        return text
+    best = max(variants, key=lambda i: int((_BANDWIDTH.search(lines[i]) or [0, 0])[1]))
+    out, skip_uri = [], False
+    for i, line in enumerate(lines):
+        if line.startswith("#EXT-X-STREAM-INF"):
+            skip_uri = i != best
+            if skip_uri:
+                continue
+        elif line.startswith("#EXT-X-I-FRAME-STREAM-INF"):
+            continue
+        elif skip_uri and line.strip() and not line.startswith("#"):
+            skip_uri = False
+            continue
+        out.append(line)
+    return "\n".join(out) + "\n"
 
 
 def rewrite_playlist(text: str, base_url: str, wrap: Callable[[str], str]) -> str:
@@ -139,6 +172,31 @@ class Relay:
         self.remuxer = remuxer
         self._last_reresolve: dict[str, float] = {}
         self._reresolve_locks: dict[str, asyncio.Lock] = {}
+        # Diagnostics for /debug: recent upstream requests and playlist snapshots.
+        self.events: dict[str, deque] = {}
+        self.snapshots: dict[str, dict[str, str]] = {}
+
+    def note(self, stream_id: str, what: str, status: int | str, url: str, extra: str = "") -> None:
+        self.events.setdefault(stream_id, deque(maxlen=80)).append(
+            {"t": time.strftime("%H:%M:%S"), "what": what, "status": status, "url": url[:300], "extra": extra}
+        )
+
+    def snapshot(self, stream_id: str, name: str, text: str) -> None:
+        self.snapshots.setdefault(stream_id, {})[name] = text[:4000]
+
+    @staticmethod
+    def use_remux(stream: Stream) -> bool:
+        """Compatibility mode: always for DASH/files; for HLS when forced, or
+        automatically for streams the browser sniffer found (sports sites:
+        separate audio renditions, odd segments, flaky playlists). Twitch &
+        co. (yt-dlp) are relayed directly."""
+        if stream.kind in ("dash", "file"):
+            return True
+        if stream.mode == "remux":
+            return True
+        if stream.mode == "direct":
+            return False
+        return stream.method == "browser"
 
     def _upstream_headers(self, stream: Stream, range_header: str | None = None) -> dict[str, str]:
         headers = dict(stream.headers)
@@ -168,25 +226,33 @@ class Relay:
             return True
 
     # -- /s/{id}/index.m3u8 -------------------------------------------------
-    async def index(self, stream: Stream, base: str) -> Response:
-        if stream.kind in ("dash", "file"):
-            return await self.remuxer.playlist_response(stream, base, self)
+    async def index(self, stream: Stream, base: str, internal_base: str | None = None) -> Response:
+        if self.use_remux(stream):
+            return await self.remuxer.playlist_response(stream, base, self, internal_base)
+        return await self.direct_index(stream, base)
 
+    async def direct_index(self, stream: Stream, base: str, best_only: bool = False) -> Response:
         prefix = f"{base}/s/{stream.id}/p"
         for attempt in (1, 2):
             try:
                 resp = await self.client.get(stream.upstream_url, headers=self._upstream_headers(stream))
             except httpx.HTTPError as exc:
                 return _error(502, f"upstream error: {exc}")
+            self.note(stream.id, "master", resp.status_code, stream.upstream_url)
             # Expired Twitch tokens & co.: re-extract once from the source page.
             if 400 <= resp.status_code < 500 and attempt == 1 and await self.reresolve(stream):
+                self.note(stream.id, "re-resolve", "ok", stream.upstream_url)
                 continue
             break
         if resp.status_code >= 400:
             return _error(502 if resp.status_code >= 500 else resp.status_code, f"upstream returned {resp.status_code}")
         text = resp.text
-        if not text.lstrip().startswith("#EXTM3U"):
+        if not text.lstrip("\ufeff \r\n\t").startswith("#EXTM3U"):
+            self.note(stream.id, "master", "not HLS", stream.upstream_url, text[:80])
             return _error(502, "upstream did not return an HLS playlist")
+        self.snapshot(stream.id, "master", text)
+        if best_only:
+            text = best_variant_only(text)
         return _playlist_response(rewrite_playlist(text, str(resp.url), lambda u: proxied_url(prefix, u)))
 
     # -- /s/{id}/p?u=... ----------------------------------------------------
@@ -200,6 +266,7 @@ class Relay:
 
         if resp.status_code >= 400:
             await resp.aclose()
+            self.note(stream.id, "part", resp.status_code, upstream)
             if 400 <= resp.status_code < 500 and looks_like_playlist(upstream, resp.headers.get("content-type", "")):
                 # A variant playlist expired: refresh the stream in the
                 # background so the next master reload gets fresh URLs.
@@ -208,6 +275,8 @@ class Relay:
 
         def rewrite(body: bytes) -> Response:
             text = body.decode("utf-8", errors="replace")
+            self.note(stream.id, "playlist", resp.status_code, upstream, f"{text.count('#EXTINF')} segments")
+            self.snapshot(stream.id, "media", text)
             return _playlist_response(rewrite_playlist(text, str(resp.url), lambda u: proxied_url(prefix, u)))
 
         if looks_like_playlist(str(resp.url), resp.headers.get("content-type", "")):
@@ -273,6 +342,10 @@ class Relay:
             headers.pop("content-range", None)
         if disguised:
             headers["content-type"] = "video/mp2t"
+        self.note(
+            stream.id, "segment", resp.status_code, upstream,
+            f"{resp.headers.get('content-type', '?')}{', image header stripped' if disguised and first[:1] == b'G' else ''}",
+        )
         return StreamingResponse(
             body(),
             status_code=200 if disguised else resp.status_code,
@@ -300,9 +373,25 @@ class _Job:
         return self.dir / "index.m3u8"
 
 
-def build_ffmpeg_cmd(stream: Stream, workdir: Path) -> list[str]:
+def build_ffmpeg_cmd(stream: Stream, workdir: Path, internal_base: str = "") -> list[str]:
     ffmpeg = os.environ.get("FFMPEG_PATH") or shutil.which("ffmpeg") or "ffmpeg"
     cmd = [ffmpeg, "-hide_banner", "-loglevel", "warning", "-nostdin"]
+    if stream.kind == "hls":
+        # Read through our own relay: it injects the headers, cleans disguised
+        # segments and re-resolves expired URLs. Keep retrying playlist
+        # reloads instead of giving up on the first hiccup.
+        cmd += [
+            "-max_reload", "1000", "-m3u8_hold_counters", "1000", "-http_persistent", "0",
+            "-i", f"{internal_base}/s/{stream.id}/direct.m3u8?best=1",
+            "-map", "0:v:0?", "-map", "0:a:0?", "-c", "copy", "-f", "hls", "-hls_time", "4",
+            "-hls_start_number_source", "epoch",
+        ]
+        if stream.is_live:
+            cmd += ["-hls_list_size", "8", "-hls_flags", "delete_segments+omit_endlist"]
+        else:
+            cmd += ["-hls_list_size", "0", "-hls_playlist_type", "event"]
+        cmd += ["-hls_segment_filename", str(workdir / "seg_%05d.ts"), str(workdir / "index.m3u8")]
+        return cmd
     headers = dict(stream.headers)
     ua = next((headers.pop(k) for k in list(headers) if k.lower() == "user-agent"), None)
     if ua:
@@ -324,8 +413,13 @@ def build_ffmpeg_cmd(stream: Stream, workdir: Path) -> list[str]:
 class Remuxer:
     """One ffmpeg process per stream id, reaped after ``REMUX_IDLE`` seconds idle."""
 
-    def __init__(self, root: Path | None = None):
+    def __init__(self, root: Path | None = None, internal_base: str | None = None):
         self.root = root or Path(tempfile.gettempdir()) / "streamslinger-remux"
+        # How ffmpeg reaches this server for compatibility-mode HLS input.
+        # (The app passes the port it is actually listening on per request.)
+        self.internal_base = internal_base or os.environ.get(
+            "INTERNAL_BASE", f"http://127.0.0.1:{os.environ.get('PORT', '8088')}"
+        )
         self.jobs: dict[str, _Job] = {}
         self._lock = asyncio.Lock()
         self._reaper: asyncio.Task | None = None
@@ -343,10 +437,10 @@ class Remuxer:
                     log.info("reaping idle remux job %s", sid)
                     await self.stop(sid)
 
-    async def _start(self, stream: Stream) -> _Job:
+    async def _start(self, stream: Stream, internal_base: str | None = None) -> _Job:
         self.root.mkdir(parents=True, exist_ok=True)
         workdir = Path(tempfile.mkdtemp(prefix=f"{stream.id}-", dir=self.root))
-        cmd = build_ffmpeg_cmd(stream, workdir)
+        cmd = build_ffmpeg_cmd(stream, workdir, internal_base or self.internal_base)
         log.info("starting remux for %s", stream.id)
         proc = await asyncio.create_subprocess_exec(
             *cmd, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
@@ -361,14 +455,16 @@ class Remuxer:
         async for line in job.proc.stderr:
             job.stderr_tail = (job.stderr_tail + line)[-2000:]
 
-    async def ensure(self, stream: Stream) -> _Job:
+    async def ensure(self, stream: Stream, internal_base: str | None = None) -> _Job:
         async with self._lock:
             job = self.jobs.get(stream.id)
-            failed = job is not None and job.proc.returncode not in (None, 0)
+            # A live stream's ffmpeg should never exit: restart it whatever the code.
+            ended_ok = () if stream.is_live else (0,)
+            failed = job is not None and job.proc.returncode is not None and job.proc.returncode not in ended_ok
             if job is None or job.upstream != stream.upstream_url or failed:
                 if job is not None:
                     await self._kill(job)
-                job = self.jobs[stream.id] = await self._start(stream)
+                job = self.jobs[stream.id] = await self._start(stream, internal_base)
             job.last_access = time.monotonic()
             return job
 
@@ -385,12 +481,14 @@ class Remuxer:
             await asyncio.sleep(0.25)
         return False
 
-    async def playlist_response(self, stream: Stream, base: str, relay: Relay) -> Response:
-        job = await self.ensure(stream)
+    async def playlist_response(
+        self, stream: Stream, base: str, relay: Relay, internal_base: str | None = None
+    ) -> Response:
+        job = await self.ensure(stream, internal_base)
         if not await self._wait_ready(job):
             # Maybe the upstream URL expired: re-extract once and retry.
             if await relay.reresolve(stream):
-                job = await self.ensure(stream)
+                job = await self.ensure(stream, internal_base)
                 if await self._wait_ready(job):
                     return self._render(stream, job, base)
             tail = job.stderr_tail.decode(errors="replace").strip().splitlines()[-1:] or ["timeout"]

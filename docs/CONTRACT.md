@@ -54,6 +54,9 @@ Upstream URL + headers are stored server-side only, never returned.
 | GET | `/api/health` | → `{"ok":true,"version":"..."}` |
 | GET | `/s/{id}/index.m3u8` | proxied playlist (HLS) — always `application/vnd.apple.mpegurl` |
 | GET | `/s/{id}/p?u=<b64url>` | proxied sub-playlist/segment/key; playlists rewritten recursively |
+| POST | `/api/streams/{id}/mode` | body `{"mode": "auto"|"remux"|"direct"}` → 200 Stream. `auto` = compatibility (ffmpeg remux) for streams found by the browser sniffer, direct relay for yt-dlp ones. |
+| GET | `/s/{id}/direct.m3u8` | the relayed upstream playlist, never remuxed (`?best=1` keeps only the top variant); compatibility mode's ffmpeg reads this |
+| GET | `/debug` | HTML diagnostics: live channel playback mode, ffmpeg state, recent upstream requests, upstream playlists, last failed lookup |
 | GET | `/live.m3u8` | 302 → `/s/{live_id}/index.m3u8`; 404 if none. (Also `/live` alias.) |
 
 For `kind: "file"` or `"dash"`: `/s/{id}/index.m3u8` still exists — for dash/file, it

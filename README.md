@@ -72,6 +72,7 @@ Every stream also gets its own direct link (the copy button in *Recent*) if you 
 | Symptom | Try |
 |---|---|
 | "No playable video found" | Tap **screenshot and network log** under the error, or open `http://<unraid-ip>:8088/debug`. It shows what the server's browser saw on the last failed page and every network request it made, with likely video requests highlighted. If the player sits inside another page, paste the player page's own link instead (often an iframe or a "Link 1 / Link 2" page). |
+| Plays a few seconds then freezes, or no sound | Open `http://<unraid-ip>:8088/debug`. It shows how the live channel is being played and every request to the stream's server (failures in red). Streams found on sports sites play in **compatibility mode** by default: ffmpeg combines the picture and the separate sound track into one simple stream and keeps reloading the live playlist through hiccups. On that page you can switch between **Compatibility** and **Direct relay**, then reopen the channel in VLC. |
 | Twitch stopped working | Restart the container. It picks up the newest yt-dlp at startup. |
 | VLC plays the old stream | Press back in VLC and pick the channel again. VLC doesn't reload a playlist mid-play. |
 | VLC shows an error right away | Check that the Apple TV and Unraid are on the same network and that `http://<unraid-ip>:8088/live.m3u8` opens in a desktop VLC. |
