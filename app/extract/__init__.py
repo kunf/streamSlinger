@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
@@ -22,6 +23,13 @@ YTDLP_TIMEOUT = float(os.environ.get("YTDLP_TIMEOUT", "30"))
 # Sites where the browser fallback is pointless (yt-dlp is authoritative and a
 # browser sniff would only find ad/preview streams).
 YTDLP_ONLY_HOSTS = ("twitch.tv",)
+
+# Media URLs that look like ad creatives rather than the actual stream.
+AD_MEDIA_HINTS = re.compile(r"/ads?/|preroll|vast|advert|creative|doubleclick", re.I)
+
+
+def looks_like_ad(url: str) -> bool:
+    return bool(AD_MEDIA_HINTS.search(url))
 
 
 class ExtractError(Exception):
@@ -80,6 +88,11 @@ async def _resolve(url: str) -> Resolved:
     ytdlp_error: Exception | None = None
     try:
         res = await asyncio.wait_for(ytdlp_backend.extract(url), YTDLP_TIMEOUT)
+        if res is not None and looks_like_ad(res.url):
+            # yt-dlp's generic extractor grabbed the first <video> on the page,
+            # which on sports sites is usually a pre-roll ad: sniff instead.
+            log.info("yt-dlp result for %s looks like an ad (%s); trying the browser", url, res.url)
+            res = None
         if res is not None:
             return res
     except asyncio.TimeoutError as exc:

@@ -12,12 +12,11 @@ import asyncio
 import glob
 import logging
 import os
-import re
 import time
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
-from . import ExtractTimeout, NoStreamFound, Resolved, kind_from_url, probe_is_live
+from . import AD_MEDIA_HINTS, ExtractTimeout, NoStreamFound, Resolved, kind_from_url, probe_is_live
 
 log = logging.getLogger(__name__)
 
@@ -47,9 +46,6 @@ AD_DOMAINS: tuple[str, ...] = (
     "zeropark.com", "pushwhy.com", "richpush.co", "monetag.com",
     "highperformanceformat.com", "profitablecpmrate.com", "effectivegatecpm.com",
 ) + tuple(d.strip() for d in os.environ.get("SNIFF_BLOCK_DOMAINS", "").split(",") if d.strip())
-
-# Media URLs that look like ad creatives rather than the actual stream.
-AD_MEDIA_HINTS = re.compile(r"/ads?/|preroll|vast|advert|creative|doubleclick", re.I)
 
 # Typical play-button selectors of common web players (video.js, JW Player,
 # Clappr, Plyr, Flowplayer, MediaElement, generic).
@@ -254,9 +250,9 @@ async def _sniff_with_browser(browser, url: str, timeout: float) -> Resolved:
     await context.route("**/*", route_handler)
 
     async def consider(request, kind: str | None) -> None:
-        if kind is None or _host_in(request.url, AD_DOMAINS):
+        if kind is None or _host_in(request.url, AD_DOMAINS) or AD_MEDIA_HINTS.search(request.url):
             return
-        if kind == "file" and (request.resource_type != "media" or AD_MEDIA_HINTS.search(request.url)):
+        if kind == "file" and request.resource_type != "media":
             return
         if kind != "file" and cap.manifest is not None:
             return

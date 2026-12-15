@@ -5,11 +5,11 @@ const el = {
   status: $("status"), statusText: $("status-text"),
   board: $("board"), clock: $("clock"), title: $("board-title"), sub: $("board-sub"),
   channelUrl: $("channel-url"),
-  form: $("send"), input: $("url"), btn: $("send-btn"), msg: $("send-msg"),
+  form: $("send"), input: $("url"), btn: $("send-btn"), cancel: $("cancel-btn"), msg: $("send-msg"),
   list: $("list"), empty: $("empty"), tpl: $("row-tpl"), toast: $("toast"),
 };
 
-const state = { items: [], liveId: null, busy: false };
+const state = { items: [], liveId: null, busy: false, pending: null };
 const liveUrl = `${location.origin}/live.m3u8`;
 el.channelUrl.textContent = liveUrl;
 
@@ -17,6 +17,7 @@ el.channelUrl.textContent = liveUrl;
 async function api(path, opts = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), opts.timeout ?? 15000);
+  opts.signal?.addEventListener("abort", () => ctrl.abort());
   try {
     const res = await fetch(path, {
       ...opts,
@@ -66,7 +67,6 @@ function renderBoard({ relight = false } = {}) {
   if (state.busy) return;
   const live = state.items.find((s) => s.id === state.liveId);
   el.board.dataset.state = live ? "live" : "empty";
-  el.clock.textContent = "00:00";
   if (live) {
     el.title.textContent = live.title || hostOf(live.source_url);
     el.sub.textContent = `${hostOf(live.source_url)}${live.is_live ? " · live" : ""}`;
@@ -84,15 +84,14 @@ function renderBoard({ relight = false } = {}) {
 function renderList() {
   el.list.replaceChildren();
   el.empty.hidden = state.items.length > 0;
-  const total = state.items.length;
-  state.items.forEach((s, i) => {
+  state.items.forEach((s) => {
     const row = el.tpl.content.firstElementChild.cloneNode(true);
     const name = s.title || hostOf(s.source_url);
     row.dataset.id = s.id;
     row.classList.toggle("is-live", s.id === state.liveId);
-    row.querySelector(".num").textContent = pad(total - i);
     row.querySelector(".title").textContent = name;
-    row.querySelector(".title").title = s.source_url;
+    row.querySelector(".title").title = name;
+    row.querySelector(".host").title = s.source_url;
     row.querySelector(".host").textContent = hostOf(s.source_url);
     const t = row.querySelector("time");
     t.dateTime = s.created_at;
@@ -107,6 +106,12 @@ function renderList() {
 }
 
 function render(opts) { renderBoard(opts); renderList(); }
+
+// Doto's own colon is a cross at board weight; draw the separator as two lamps.
+function setClock(mm, ss) {
+  el.clock.replaceChildren(mm, Object.assign(document.createElement("span"), { className: "sep" }), ss);
+}
+setClock("--", "--");
 
 /* ---------- Status ---------- */
 function setStatus(kind, text) {
@@ -130,10 +135,12 @@ async function refresh() {
 let clockTimer = null;
 function startClock() {
   const t0 = Date.now();
+  const onAir = state.items.find((s) => s.id === state.liveId);
+  const keep = onAir ? ` The TV keeps playing ${onAir.title || hostOf(onAir.source_url)} until then.` : "";
   const tick = () => {
     const s = Math.floor((Date.now() - t0) / 1000);
-    el.clock.textContent = `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
-    if (s === 10) el.sub.textContent = "Still looking. Sports sites can take up to 25 seconds.";
+    setClock(`${pad(Math.floor(s / 60))}`, `${pad(s % 60)}`);
+    if (s === 10) el.sub.textContent = `Still looking. Sports sites can take up to 25 seconds.${keep}`;
   };
   tick();
   clockTimer = setInterval(tick, 250);
@@ -143,17 +150,33 @@ function stopClock() { clearInterval(clockTimer); clockTimer = null; }
 function setBusy(on, url) {
   state.busy = on;
   el.form.classList.toggle("is-busy", on);
-  el.btn.disabled = on;
   el.input.readOnly = on;
   if (on) {
     el.board.dataset.state = "busy";
     el.title.textContent = "Finding stream";
     el.sub.textContent = `Looking for the video on ${hostOf(url)}…`;
     startClock();
+    el.cancel.focus({ preventScroll: true });
   } else {
     stopClock();
   }
 }
+
+// Cancel: abort our request and tell the server not to put the result on the channel.
+el.cancel.addEventListener("click", () => {
+  const p = state.pending;
+  if (!p) return;
+  p.cancelled = true;
+  p.ctrl.abort();
+  fetch(`/api/requests/${encodeURIComponent(p.rid)}`, { method: "DELETE" }).catch(() => {});
+  setBusy(false);
+  setClock("--", "--");
+  renderBoard();
+  showMsg("Cancelled. Nothing changed on the channel.");
+  el.input.readOnly = false;
+  el.input.focus();
+  el.input.select();
+});
 
 function showMsg(text, tone) {
   el.msg.hidden = !text;
@@ -184,9 +207,15 @@ async function send(raw) {
   el.input.removeAttribute("aria-invalid");
   el.input.value = url;
   showMsg("");
+  const pending = { rid: Math.random().toString(36).slice(2, 12), ctrl: new AbortController(), cancelled: false };
+  state.pending = pending;
   setBusy(true, url);
   try {
-    const stream = await api("/api/streams", { method: "POST", body: JSON.stringify({ url }), timeout: 60000 });
+    const stream = await api("/api/streams", {
+      method: "POST", body: JSON.stringify({ url, request_id: pending.rid }), timeout: 90000, signal: pending.ctrl.signal,
+    });
+    if (pending.cancelled) return;
+    state.pending = null;
     state.items = [stream, ...state.items.filter((s) => s.id !== stream.id)].slice(0, 20);
     state.liveId = stream.id;
     setBusy(false);
@@ -194,7 +223,10 @@ async function send(raw) {
     render({ relight: true });
     toast("On the channel. Press play in VLC.");
   } catch (e) {
+    if (pending.cancelled) return;
+    state.pending = null;
     setBusy(false);
+    setClock("--", "--");
     renderBoard();
     const msg = {
       no_stream_found: "No playable video found on that page. If it needs a click to start, open the actual player page and paste that link instead.",

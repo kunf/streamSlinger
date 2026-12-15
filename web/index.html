@@ -25,11 +25,11 @@
     <section class="board" id="board" aria-labelledby="board-cap" data-state="empty">
       <div class="board-head">
         <h2 class="cap" id="board-cap">Live channel</h2>
-        <p class="clock" id="clock" aria-hidden="true">00:00</p>
+        <p class="clock" id="clock" aria-hidden="true">--:--</p>
       </div>
 
       <div class="board-face" id="board-face" aria-live="polite">
-        <p class="board-title" id="board-title">No signal</p>
+        <div class="display"><p class="board-title" id="board-title">No signal</p></div>
         <p class="board-sub" id="board-sub">Send a stream below. It plays here and on your Apple TV.</p>
       </div>
 
@@ -58,10 +58,8 @@
       <div class="sendrow">
         <input id="url" name="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
                placeholder="https://twitch.tv/…" required aria-describedby="send-hint">
-        <button class="btn btn-primary" id="send-btn" type="submit">
-          <span class="when-idle">Send</span>
-          <span class="when-busy">Finding…</span>
-        </button>
+        <button class="btn btn-primary when-idle" id="send-btn" type="submit">Send</button>
+        <button class="btn btn-ghost when-busy" id="cancel-btn" type="button">Cancel</button>
       </div>
       <p class="hint" id="send-hint">Pasting a link sends it straight away.</p>
       <p class="msg" id="send-msg" role="status" hidden></p>
@@ -76,13 +74,12 @@
 
   <template id="row-tpl">
     <li class="row">
-      <span class="num" aria-hidden="true"></span>
       <div class="meta">
         <p class="title"></p>
         <p class="sub"><span class="host"></span> · <time></time><span class="onair">On channel</span></p>
       </div>
-      <div class="acts">
-        <button type="button" class="btn btn-ghost act-live"><svg class="i" aria-hidden="true"><use href="#i-cast"/></svg><span>Put on channel</span></button>
+      <button type="button" class="btn btn-ghost act-live"><svg class="i" aria-hidden="true"><use href="#i-cast"/></svg><span>Put on channel</span></button>
+      <div class="tools">
         <button type="button" class="btn btn-icon act-copy"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></button>
         <button type="button" class="btn btn-icon act-del"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg></button>
       </div>
