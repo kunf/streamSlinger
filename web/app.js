@@ -11,7 +11,8 @@ const el = {
 
 const state = { items: [], liveId: null, busy: false, pending: null };
 const liveUrl = `${location.origin}/live.m3u8`;
-el.channelUrl.textContent = liveUrl;
+// Break only between host and path, never inside the address the owner types on the TV.
+el.channelUrl.replaceChildren(location.origin, document.createElement("wbr"), "/live.m3u8");
 
 /* ---------- API ---------- */
 async function api(path, opts = {}) {
@@ -163,16 +164,19 @@ function setBusy(on, url) {
 }
 
 // Cancel: abort our request and tell the server not to put the result on the channel.
-el.cancel.addEventListener("click", () => {
+el.cancel.addEventListener("click", async () => {
   const p = state.pending;
   if (!p) return;
   p.cancelled = true;
+  state.pending = null;
   p.ctrl.abort();
-  fetch(`/api/requests/${encodeURIComponent(p.rid)}`, { method: "DELETE" }).catch(() => {});
+  let ok = false;
+  try { ok = (await fetch(`/api/requests/${encodeURIComponent(p.rid)}`, { method: "DELETE" })).ok; } catch {}
   setBusy(false);
   setClock("--", "--");
   renderBoard();
-  showMsg("Cancelled. Nothing changed on the channel.");
+  if (ok) showMsg("Cancelled. Nothing changed on the channel.");
+  else showMsg("Couldn't reach the server to cancel. The stream may still go on the channel.", "error");
   el.input.readOnly = false;
   el.input.focus();
   el.input.select();

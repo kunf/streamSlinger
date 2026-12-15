@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import logging
 import os
+import re
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Awaitable, Callable
@@ -32,6 +35,53 @@ PLACEHOLDER_HTML = """<!doctype html>
 <p>The web UI is not installed. The API is available at <code>/api/streams</code>.</p>
 </body></html>
 """
+
+
+REQUEST_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+CANCEL_TTL = 600.0  # seconds a cancelled request id is remembered
+CANCEL_MAX = 1000  # cap on remembered ids (LAN, no auth: don't grow unbounded)
+
+
+class Cancellations:
+    """Cancelled ``request_id``s (TTL'd) and the extraction task running for each.
+
+    A DELETE may arrive before the POST registers its task (or even before the
+    POST arrives at all), so a cancelled id is remembered for ``CANCEL_TTL``.
+    """
+
+    def __init__(self, ttl: float = CANCEL_TTL, max_ids: int = CANCEL_MAX):
+        self.ttl, self.max_ids = ttl, max_ids
+        self._cancelled: dict[str, float] = {}  # id -> expiry (monotonic)
+        self._running: dict[str, asyncio.Task] = {}
+
+    def _prune(self) -> None:
+        now = time.monotonic()
+        for rid, expiry in list(self._cancelled.items()):
+            if expiry <= now:
+                del self._cancelled[rid]
+        while len(self._cancelled) > self.max_ids:  # dicts keep insertion order
+            del self._cancelled[next(iter(self._cancelled))]
+
+    def is_cancelled(self, rid: str | None) -> bool:
+        if not rid:
+            return False
+        self._prune()
+        return rid in self._cancelled
+
+    def cancel(self, rid: str) -> None:
+        self._cancelled.pop(rid, None)
+        self._cancelled[rid] = time.monotonic() + self.ttl
+        self._prune()
+        task = self._running.get(rid)
+        if task is not None and not task.done():
+            task.cancel()
+
+    def register(self, rid: str, task: asyncio.Task) -> None:
+        self._running[rid] = task
+
+    def unregister(self, rid: str, task: asyncio.Task) -> None:
+        if self._running.get(rid) is task:
+            del self._running[rid]
 
 
 def error(status: int, code: str, message: str) -> JSONResponse:
@@ -79,6 +129,7 @@ def create_app(
     """App factory; tests inject a temp store, fake resolver and mock transport."""
     resolver = resolver or extract.resolve
     state: dict = {}
+    cancels = Cancellations()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -126,15 +177,39 @@ def create_app(
         url = normalize_url(body.get("url") if isinstance(body, dict) else None)
         if url is None:
             return error(400, "invalid_url", "Please paste a full http(s) URL.")
+        rid = body.get("request_id")
+        if rid is not None and (not isinstance(rid, str) or not REQUEST_ID.match(rid)):
+            return error(400, "invalid_request_id", "request_id must be 1-64 characters of A-Z a-z 0-9 _ -.")
+
+        def cancelled() -> JSONResponse:
+            return error(409, "cancelled", "The request was cancelled.")
+
+        if cancels.is_cancelled(rid):
+            return cancelled()
+        task = asyncio.ensure_future(resolver(url))
+        if rid:
+            cancels.register(rid, task)
         try:
-            res = await resolver(url)
-        except ExtractTimeout as exc:
-            return error(504, "timeout", f"Timed out looking for a stream: {exc}")
-        except NoStreamFound as exc:
-            return error(422, "no_stream_found", str(exc) or "No playable stream found on that page.")
-        except Exception as exc:  # noqa: BLE001 - surface anything else as "not found"
-            log.exception("resolve failed for %s", url)
+            res = await task
+        except asyncio.CancelledError:
+            current = asyncio.current_task()
+            if cancels.is_cancelled(rid) and not (current and current.cancelling()):
+                return cancelled()
+            raise  # the client went away / server shutting down
+        except Exception as exc:  # noqa: BLE001
+            if cancels.is_cancelled(rid):
+                return cancelled()
+            if isinstance(exc, ExtractTimeout):
+                return error(504, "timeout", f"Timed out looking for a stream: {exc}")
+            if isinstance(exc, NoStreamFound):
+                return error(422, "no_stream_found", str(exc) or "No playable stream found on that page.")
+            log.exception("resolve failed for %s", url)  # surface anything else as "not found"
             return error(422, "no_stream_found", f"Extraction failed: {exc}")
+        finally:
+            if rid:
+                cancels.unregister(rid, task)
+        if cancels.is_cancelled(rid):
+            return cancelled()
 
         stream = Stream(
             id="",
@@ -151,8 +226,17 @@ def create_app(
         old = next((s for s in get_store().list() if s.source_url == url), None)
         if old is not None:
             await get_relay().remuxer.stop(old.id)
+        if cancels.is_cancelled(rid):  # cancelled while the old remux stopped
+            return cancelled()
         stream = get_store().add(stream, make_live=True)
         return JSONResponse(stream.public(base_url(request)), status_code=201)
+
+    @app.delete("/api/requests/{request_id}")
+    async def cancel_request(request_id: str):
+        """Cancel a pending POST /api/streams by its request_id. Always 204."""
+        if REQUEST_ID.match(request_id):
+            cancels.cancel(request_id)
+        return Response(status_code=204)
 
     @app.delete("/api/streams/{stream_id}")
     async def delete_stream(stream_id: str):

@@ -16,10 +16,10 @@ One technical owner (the person who runs the Unraid server). They know VLC and t
 Turn a streaming *website* (Twitch, sports streaming sites with embedded players) into a plain stream URL that VLC on Apple TV can play, with no manual digging through dev tools, no header tricks, and no typing long URLs on a TV remote. Success: paste → about 5–25 s later → it's playing on the TV.
 
 ## Positioning
-A "channel" link that never changes (`http://<host>:8088/live.m3u8`). VLC on the Apple TV keeps it as a favorite, and whatever was sent last plays there. The container also relays the stream with the headers the site requires, which VLC can't send itself.
+A "channel" link that never changes (`http://<host>:8088/live.m3u8`). You enter it in VLC on the Apple TV once; VLC's Network Stream screen remembers it, and whatever was sent last plays there. (VLC for tvOS has no verified way to favourite a network URL, so the product never promises one.) The container also relays the stream with the headers the site requires, which VLC can't send itself.
 
 ## Operating Context
-Home LAN. Unraid server running Docker. Phone or laptop browser on the same network. VLC for tvOS: Network Stream / Favorites. Streams are often live sports with a kickoff deadline, so speed and confidence matter.
+Home LAN. Unraid server running Docker. Phone or laptop browser on the same network. VLC for tvOS: Network Stream (remembers recent addresses). Streams are often live sports with a kickoff deadline, so speed and confidence matter.
 
 ## Capabilities and Constraints
 - Paste URL → extraction (yt-dlp, then headless-browser sniffing). Takes 5–25 s and can fail (no stream found, timeout).

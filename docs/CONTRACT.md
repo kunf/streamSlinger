@@ -46,7 +46,8 @@ Upstream URL + headers are stored server-side only, never returned.
 ## HTTP API
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/api/streams` | body `{"url": "..."}` → 201 Stream. Also sets it as the current "live" channel. Errors: 400 `{"error":"invalid_url","message":...}`, 422 `{"error":"no_stream_found","message":...}`, 504 `{"error":"timeout",...}` |
+| POST | `/api/streams` | body `{"url": "...", "request_id": "..."}` → 201 Stream. Also sets it as the current "live" channel. `request_id` is optional (1-64 chars `[A-Za-z0-9_-]`, client-generated) and makes the request cancellable. Errors: 400 `{"error":"invalid_url","message":...}`, 400 `{"error":"invalid_request_id",...}`, 409 `{"error":"cancelled",...}`, 422 `{"error":"no_stream_found","message":...}`, 504 `{"error":"timeout",...}` |
+| DELETE | `/api/requests/{request_id}` | → 204 always (idempotent). Cancels that pending POST: its extraction is cancelled (browser sniff aborted; a running yt-dlp thread is abandoned) and its result is never stored nor made live; the POST answers 409 `cancelled`. Cancelled ids are remembered for 10 min, so a DELETE that arrives before the POST still wins. |
 | GET | `/api/streams` | → `{"items":[Stream...], "live_id": "a1b2c3"|null}` newest first, max 20 |
 | DELETE | `/api/streams/{id}` | → 204 |
 | POST | `/api/streams/{id}/live` | make this the live channel → 200 Stream |

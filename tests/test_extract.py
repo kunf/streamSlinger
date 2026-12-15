@@ -126,6 +126,15 @@ def test_resolve_falls_back_to_browser(monkeypatch):
     assert asyncio.run(extract.resolve("https://sports.example/game")) is sniffed
 
 
+def test_ytdlp_ad_result_falls_back_to_browser(monkeypatch):
+    # Generic extractor picked the pre-roll <video> on a sports page.
+    ad = Resolved("https://site.example/ads/preroll.mp4", "file", "yt-dlp")
+    sniffed = Resolved("https://cdn/x.m3u8", "hls", "browser")
+    calls = _patch(monkeypatch, ytdlp_result=ad, sniff_result=sniffed)
+    assert asyncio.run(extract.resolve("https://sports.example/game")) is sniffed
+    assert calls == {"ytdlp": 1, "sniff": 1}
+
+
 def test_twitch_never_uses_browser(monkeypatch):
     calls = _patch(monkeypatch, ytdlp_error=RuntimeError("channel is offline"))
     with pytest.raises(NoStreamFound, match="offline"):

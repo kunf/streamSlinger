@@ -1,5 +1,6 @@
 """API + HLS relay tests with the resolver and the upstream CDN mocked."""
 
+import asyncio
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -259,3 +260,87 @@ def test_same_page_keeps_id(env):
     again = add(client, "https://a.example/same")
     assert again["id"] == a["id"]
     assert len(client.get("/api/streams").json()["items"]) == 2
+
+
+class SlowResolver:
+    """Blocks until cancelled (or released); records what happened."""
+
+    def __init__(self):
+        import threading
+
+        self.started = threading.Event()
+        self.was_cancelled = False
+        self.release: asyncio.Event | None = None
+
+    async def __call__(self, url: str) -> Resolved:
+        self.release = asyncio.Event()
+        self.started.set()
+        try:
+            await asyncio.wait_for(self.release.wait(), 10)
+        except asyncio.CancelledError:
+            self.was_cancelled = True
+            raise
+        return Resolved(url="https://cdn.example/live/master.m3u8", kind="hls", method="browser", title="Late")
+
+
+@pytest.fixture
+def slow_env(tmp_path):
+    resolver = SlowResolver()
+    http = httpx.AsyncClient(transport=httpx.MockTransport(FakeCDN()))
+    app = create_app(store=Store(tmp_path), resolver=resolver, http_client=http, web_dir=tmp_path / "noweb")
+    with TestClient(app, base_url="http://tv.lan:8088") as client:
+        yield client, resolver
+
+
+def _post_in_thread(client, body):
+    import threading
+
+    out = {}
+    t = threading.Thread(target=lambda: out.setdefault("r", client.post("/api/streams", json=body)))
+    t.start()
+    return t, out
+
+
+def test_cancel_during_extraction(slow_env):
+    client, resolver = slow_env
+    t, out = _post_in_thread(client, {"url": "https://a.example/x", "request_id": "req-1"})
+    assert resolver.started.wait(5)
+    assert client.delete("/api/requests/req-1").status_code == 204
+    t.join(5)
+    r = out["r"]
+    assert r.status_code == 409 and r.json()["error"] == "cancelled"
+    assert resolver.was_cancelled
+    data = client.get("/api/streams").json()
+    assert data == {"items": [], "live_id": None}
+
+
+def test_cancel_before_post_arrives(env):
+    client, _, resolver = env
+    assert client.delete("/api/requests/early_2").status_code == 204
+    r = client.post("/api/streams", json={"url": "https://a.example/y", "request_id": "early_2"})
+    assert r.status_code == 409 and r.json()["error"] == "cancelled"
+    assert resolver.calls == []
+    assert client.get("/api/streams").json()["items"] == []
+    # Other request ids are unaffected; cancelling is idempotent and lenient.
+    assert client.post("/api/streams", json={"url": "https://a.example/y", "request_id": "other"}).status_code == 201
+    assert client.delete("/api/requests/early_2").status_code == 204
+    assert client.delete("/api/requests/no%20such%20id!").status_code == 204
+
+
+@pytest.mark.parametrize("rid", ["", "x" * 65, "bad id", 5, ["a"]])
+def test_invalid_request_id(env, rid):
+    client, *_ = env
+    r = client.post("/api/streams", json={"url": "https://a.example/z", "request_id": rid})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_request_id"
+
+
+def test_cancelled_ids_expire():
+    from app.main import Cancellations
+
+    c = Cancellations(ttl=0.0)
+    c.cancel("a")
+    assert not c.is_cancelled("a")
+    c = Cancellations(max_ids=2)
+    for rid in "abc":
+        c.cancel(rid)
+    assert not c.is_cancelled("a") and c.is_cancelled("b") and c.is_cancelled("c")
