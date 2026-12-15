@@ -49,6 +49,49 @@ PASS_HEADERS = (
 
 Resolver = Callable[[str], Awaitable["object"]]
 
+UPSTREAM_TIMEOUT = float(os.environ.get("UPSTREAM_TIMEOUT", "20"))
+
+
+class _CffiResponse:
+    """Adapts a streaming curl_cffi response to the bits of httpx.Response we use."""
+
+    def __init__(self, r):
+        self._r = r
+        self.status_code = r.status_code
+        self.headers = r.headers
+        self.url = r.url
+
+    def aiter_bytes(self):
+        return self._r.aiter_content()
+
+    async def aread(self) -> bytes:
+        return b"".join([c async for c in self._r.aiter_content()])
+
+    async def aclose(self) -> None:
+        await self._r.aclose()
+
+
+def make_chrome_session():
+    """An HTTP client that looks like Chrome down to the TLS handshake.
+
+    Stream CDNs used by sports sites often refuse (403) or stall connections
+    whose TLS/HTTP2 fingerprint isn't a browser's, even with the right
+    headers. Returns None when curl_cffi isn't installed."""
+    try:
+        from curl_cffi.requests import AsyncSession
+    except ImportError:  # pragma: no cover - dependency is in requirements
+        log.warning("curl_cffi not installed; browser-found streams use plain httpx")
+        return None
+    return AsyncSession(impersonate="chrome", timeout=UPSTREAM_TIMEOUT, allow_redirects=True, max_clients=50)
+
+
+def _why(resp_headers, body: bytes) -> str:
+    """Short reason for a refused request: server + start of the error page."""
+    server = resp_headers.get("server", "") if resp_headers is not None else ""
+    text = re.sub(r"<[^>]+>", " ", body[:600].decode("utf-8", errors="replace"))
+    text = " ".join(text.split())[:120]
+    return " · ".join(x for x in (f"server: {server}" if server else "", text) if x)
+
 
 # --------------------------------------------------------------------- URLs
 def b64url_encode(url: str) -> str:
@@ -165,9 +208,13 @@ def _error(status: int, msg: str) -> Response:
 class Relay:
     """HLS relay bound to a store, an httpx client and a resolver (for re-extraction)."""
 
-    def __init__(self, store: Store, client: httpx.AsyncClient, resolver: Resolver, remuxer: "Remuxer"):
+    def __init__(
+        self, store: Store, client: httpx.AsyncClient, resolver: Resolver, remuxer: "Remuxer", chrome=None
+    ):
         self.store = store
         self.client = client
+        # Chrome-fingerprinted client for streams found by the browser sniffer.
+        self.chrome = chrome
         self.resolver = resolver
         self.remuxer = remuxer
         self._last_reresolve: dict[str, float] = {}
@@ -184,25 +231,29 @@ class Relay:
     def snapshot(self, stream_id: str, name: str, text: str) -> None:
         self.snapshots.setdefault(stream_id, {})[name] = text[:4000]
 
+    async def _open(self, stream: Stream, url: str, headers: dict[str, str]):
+        """Start a streaming GET upstream; caller must aclose() the response."""
+        if self.chrome is not None and stream.method == "browser":
+            r = await self.chrome.request("GET", url, headers=headers, stream=True)
+            return _CffiResponse(r)
+        return await self.client.send(self.client.build_request("GET", url, headers=headers), stream=True)
+
     @staticmethod
     def use_remux(stream: Stream) -> bool:
-        """Compatibility mode: always for DASH/files; for HLS when forced, or
-        automatically for streams the browser sniffer found (sports sites:
-        separate audio renditions, odd segments, flaky playlists). Twitch &
-        co. (yt-dlp) are relayed directly."""
+        """Compatibility mode (ffmpeg remux): always for DASH/files, for HLS
+        only when chosen per stream. HLS defaults to the direct relay, which
+        is what real sports sites have been shown to play with in VLC."""
         if stream.kind in ("dash", "file"):
             return True
-        if stream.mode == "remux":
-            return True
-        if stream.mode == "direct":
-            return False
-        return stream.method == "browser"
+        return stream.mode == "remux"
 
     def _upstream_headers(self, stream: Stream, range_header: str | None = None) -> dict[str, str]:
         headers = dict(stream.headers)
         # We relay raw bytes; ask for them uncompressed so lengths stay valid.
         headers["Accept-Encoding"] = "identity"
-        if range_header:
+        # "bytes=0-" (sent by ffmpeg on every request) means "everything":
+        # don't pass it on, some stream CDNs reject or stall ranged requests.
+        if range_header and range_header.replace(" ", "").lower() != "bytes=0-":
             headers["Range"] = range_header
         return headers
 
@@ -235,10 +286,18 @@ class Relay:
         prefix = f"{base}/s/{stream.id}/p"
         for attempt in (1, 2):
             try:
-                resp = await self.client.get(stream.upstream_url, headers=self._upstream_headers(stream))
-            except httpx.HTTPError as exc:
+                resp = await self._open(stream, stream.upstream_url, self._upstream_headers(stream))
+                try:
+                    body = await resp.aread()
+                finally:
+                    await resp.aclose()
+            except Exception as exc:  # noqa: BLE001 - httpx/curl errors alike
+                self.note(stream.id, "master", "error", stream.upstream_url, f"{type(exc).__name__}: {exc}"[:200])
                 return _error(502, f"upstream error: {exc}")
-            self.note(stream.id, "master", resp.status_code, stream.upstream_url)
+            self.note(
+                stream.id, "master", resp.status_code, stream.upstream_url,
+                _why(resp.headers, body) if resp.status_code >= 400 else "",
+            )
             # Expired Twitch tokens & co.: re-extract once from the source page.
             if 400 <= resp.status_code < 500 and attempt == 1 and await self.reresolve(stream):
                 self.note(stream.id, "re-resolve", "ok", stream.upstream_url)
@@ -246,7 +305,7 @@ class Relay:
             break
         if resp.status_code >= 400:
             return _error(502 if resp.status_code >= 500 else resp.status_code, f"upstream returned {resp.status_code}")
-        text = resp.text
+        text = body.decode("utf-8", errors="replace")
         if not text.lstrip("\ufeff \r\n\t").startswith("#EXTM3U"):
             self.note(stream.id, "master", "not HLS", stream.upstream_url, text[:80])
             return _error(502, "upstream did not return an HLS playlist")
@@ -258,15 +317,19 @@ class Relay:
     # -- /s/{id}/p?u=... ----------------------------------------------------
     async def part(self, stream: Stream, upstream: str, base: str, range_header: str | None) -> Response:
         prefix = f"{base}/s/{stream.id}/p"
-        req = self.client.build_request("GET", upstream, headers=self._upstream_headers(stream, range_header))
         try:
-            resp = await self.client.send(req, stream=True)
-        except httpx.HTTPError as exc:
+            resp = await self._open(stream, upstream, self._upstream_headers(stream, range_header))
+        except Exception as exc:  # noqa: BLE001 - httpx/curl errors alike
+            self.note(stream.id, "part", "error", upstream, f"{type(exc).__name__}: {exc}"[:200])
             return _error(502, f"upstream error: {exc}")
 
         if resp.status_code >= 400:
+            try:
+                why = _why(resp.headers, await resp.aread())
+            except Exception:  # noqa: BLE001
+                why = ""
             await resp.aclose()
-            self.note(stream.id, "part", resp.status_code, upstream)
+            self.note(stream.id, "part", resp.status_code, upstream, why)
             if 400 <= resp.status_code < 500 and looks_like_playlist(upstream, resp.headers.get("content-type", "")):
                 # A variant playlist expired: refresh the stream in the
                 # background so the next master reload gets fresh URLs.
@@ -295,8 +358,9 @@ class Relay:
                 if chunk:
                     first = chunk
                     break
-        except httpx.HTTPError as exc:
+        except Exception as exc:  # noqa: BLE001
             await resp.aclose()
+            self.note(stream.id, "part", "error", upstream, f"{type(exc).__name__}: {exc}"[:200])
             return _error(502, f"upstream error: {exc}")
 
         # No telltale URL/content-type but it is a playlist after all.
@@ -321,7 +385,7 @@ class Relay:
             while len(first) < 64 * 1024:
                 try:
                     more = await raw.__anext__()
-                except (StopAsyncIteration, httpx.HTTPError):
+                except (StopAsyncIteration, Exception):  # noqa: BLE001
                     break
                 first += more
             offset = ts_sync_offset(first)

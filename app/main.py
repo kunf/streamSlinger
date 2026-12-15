@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from . import extract
 from .extract import ExtractTimeout, NoStreamFound, Resolved
-from .proxy import Relay, Remuxer, b64url_decode
+from .proxy import Relay, Remuxer, b64url_decode, make_chrome_session
 from .store import Store, Stream, utcnow_iso
 
 log = logging.getLogger("streamslinger")
@@ -144,13 +144,17 @@ def create_app(
         )
         remuxer = Remuxer()
         remuxer.start_reaper()
-        state["relay"] = Relay(state["store"], client, resolver, remuxer)
+        # Tests inject a mock httpx transport; don't bypass it with curl.
+        chrome = make_chrome_session() if http_client is None else None
+        state["relay"] = Relay(state["store"], client, resolver, remuxer, chrome=chrome)
         try:
             yield
         finally:
             await remuxer.close()
             if http_client is None:
                 await client.aclose()
+            if chrome is not None:
+                await chrome.close()
 
     app = FastAPI(title="StreamSlinger", version=__version__, lifespan=lifespan)
 
