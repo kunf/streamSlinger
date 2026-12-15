@@ -252,6 +252,21 @@ def create_app(
             return error(404, "not_found", "No such stream.")
         return s.public(base_url(request))
 
+    @app.post("/api/streams/{stream_id}/mode")
+    async def set_mode(stream_id: str, request: Request):
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        mode = body.get("mode") if isinstance(body, dict) else None
+        if mode not in ("auto", "direct", "remux"):
+            return error(400, "invalid_mode", "mode must be auto, direct or remux.")
+        s = get_store().set_mode(stream_id, mode)
+        if s is None:
+            return error(404, "not_found", "No such stream.")
+        await get_relay().remuxer.stop(stream_id)  # next playlist request starts fresh
+        return s.public(base_url(request))
+
     # ---------------------------------------------------------------- media
     @app.api_route("/live.m3u8", methods=["GET", "HEAD"])
     @app.api_route("/live", methods=["GET", "HEAD"])
@@ -266,7 +281,16 @@ def create_app(
         s = get_store().get(stream_id)
         if s is None:
             return error(404, "not_found", "No such stream.")
-        return await get_relay().index(s, base_url(request))
+        return await get_relay().index(s, base_url(request), internal_base(request))
+
+    # The relayed upstream playlist, never remuxed. Compatibility mode's ffmpeg
+    # reads this (best=1 keeps only the top variant); also handy for testing.
+    @app.get("/s/{stream_id}/direct.m3u8")
+    async def direct_playlist(stream_id: str, request: Request, best: int = 0):
+        s = get_store().get(stream_id)
+        if s is None:
+            return error(404, "not_found", "No such stream.")
+        return await get_relay().direct_index(s, base_url(request), best_only=bool(best))
 
     @app.get("/s/{stream_id}/p")
     async def part(stream_id: str, u: str, request: Request):
@@ -308,7 +332,9 @@ def create_app(
 
     @app.get("/debug", response_class=HTMLResponse)
     async def debug_page():
-        return render_debug_page()
+        st = get_store()
+        live = st.get(st.live_id) if st.live_id else None
+        return render_debug_page(live, get_relay())
 
     # ------------------------------------------------------------------ web
     wdir = Path(web_dir or os.environ.get("WEB_DIR") or DEFAULT_WEB_DIR)
@@ -324,11 +350,61 @@ def create_app(
     return app
 
 
+def internal_base(request: Request) -> str | None:
+    """Loopback URL of the socket this request arrived on (for ffmpeg)."""
+    if os.environ.get("INTERNAL_BASE"):
+        return os.environ["INTERNAL_BASE"]
+    server = request.scope.get("server")
+    return f"http://127.0.0.1:{server[1]}" if server and server[1] else None
+
+
 _MEDIA_HINT = re.compile(r"\.(m3u8|mpd|mp4|ts|m4s)(\?|$)|mpegurl|dash|/hls/|playlist|manifest|chunklist|master", re.I)
 
 
-def render_debug_page() -> str:
-    """Small self-contained page: screenshot + network log of the last failure."""
+def render_stream_section(stream, relay) -> str:
+    """Live channel diagnostics: how it's played and what upstream answered."""
+    import html
+
+    if stream is None:
+        return "<h2>Live channel</h2><p>Nothing on the channel.</p>"
+    esc = html.escape
+    remux = relay.use_remux(stream)
+    job = relay.remuxer.jobs.get(stream.id)
+    ff = ""
+    if job is not None:
+        state = "running" if job.proc.returncode is None else f"exited with code {job.proc.returncode}"
+        tail = job.stderr_tail.decode(errors="replace").strip() or "(no warnings)"
+        ff = f"<p><b>ffmpeg:</b> {state}</p><pre>{esc(tail[-1500:])}</pre>"
+    rows = "".join(
+        f"<tr class='{'bad' if not str(e['status']).startswith(('2', 'ok')) else ''}'><td>{e['t']}</td><td>{esc(e['what'])}</td>"
+        f"<td>{esc(str(e['status']))}</td><td>{esc(e['extra'])}</td><td>{esc(e['url'])}</td></tr>"
+        for e in reversed(relay.events.get(stream.id, []))
+    )
+    snaps = "".join(
+        f"<h3>{esc(name)} playlist (as upstream sent it)</h3><pre>{esc(text)}</pre>"
+        for name, text in relay.snapshots.get(stream.id, {}).items()
+    )
+    buttons = "".join(
+        f"<button type='button' data-mode='{m}'{' aria-pressed=true' if stream.mode == m else ''}>{label}</button> "
+        for m, label in (("auto", "Auto"), ("remux", "Compatibility (ffmpeg)"), ("direct", "Direct relay"))
+    )
+    return f"""<h2>Live channel</h2>
+<p><b>{esc(stream.title)}</b><br>Found by: {esc(stream.method)} · type: {esc(stream.kind)} · live: {stream.is_live}
+<br>Playback: <b>{'compatibility (ffmpeg remux)' if remux else 'direct relay'}</b> (setting: {esc(stream.mode)})
+<br>Upstream host: {esc(urlsplit(stream.upstream_url).hostname or '')}</p>
+<p>If VLC freezes or has no sound, try the other playback mode, then reopen the channel in VLC.<br>{buttons}</p>
+<script>document.querySelectorAll('[data-mode]').forEach(b => b.onclick = async () => {{
+  const r = await fetch('/api/streams/{esc(stream.id)}/mode', {{method: 'POST', headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify({{mode: b.dataset.mode}})}});
+  if (r.ok) location.reload(); else alert('Could not change mode');
+}});</script>
+{ff}
+<h3>Recent upstream requests (newest first; problems in red)</h3>
+<table><tr><th>Time</th><th>What</th><th>Status</th><th>Info</th><th>URL</th></tr>{rows or "<tr><td colspan=5>Nothing yet. Start playing in VLC, then reload this page.</td></tr>"}</table>
+{snaps}"""
+
+
+def render_debug_page(stream=None, relay=None) -> str:
+    """Small self-contained page: live channel diagnostics + last failed lookup."""
     import html
     import json
 
@@ -336,7 +412,7 @@ def render_debug_page() -> str:
 
     f = debug_dir() / "last-failure.json"
     if not f.is_file():
-        body = "<p>No failed lookup recorded yet.</p>"
+        body = "<h2>Last failed lookup</h2><p>None recorded yet.</p>"
     else:
         info = json.loads(f.read_text("utf-8"))
         rows = []
@@ -348,19 +424,24 @@ def render_debug_page() -> str:
             )
         frames = "".join(f"<li>{html.escape(u)}</li>" for u in info.get("frames", []))
         body = (
-            f"<p><b>Page:</b> {html.escape(info.get('source_url', ''))}<br><b>Ended on:</b> {html.escape(info.get('final_url', ''))}"
+            f"<h2>Last failed lookup</h2><p><b>Page:</b> {html.escape(info.get('source_url', ''))}<br><b>Ended on:</b> {html.escape(info.get('final_url', ''))}"
             f"<br><b>Title:</b> {html.escape(info.get('title', ''))}<br><b>When:</b> {html.escape(info.get('time', ''))} (UTC)</p>"
             f"<img src='/api/debug/last.png?t={html.escape(info.get('time', ''))}' alt='Screenshot of the page as the server saw it'>"
-            f"<h2>Frames</h2><ol>{frames}</ol>"
-            f"<h2>Network ({len(rows)} responses; likely media highlighted)</h2>"
+            f"<h3>Frames</h3><ol>{frames}</ol>"
+            f"<h3>Network ({len(rows)} responses; likely media highlighted)</h2>"
             f"<table><tr><th>Status</th><th>Type</th><th>Content-Type</th><th>URL</th></tr>{''.join(rows)}</table>"
         )
+    stream_html = render_stream_section(stream, relay) if relay is not None else ""
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>StreamSlinger: last failed lookup</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>StreamSlinger: diagnostics</title>
 <style>body{{margin:0;padding:16px;background:#0b100d;color:#e6ebe4;font:14px/1.5 system-ui,sans-serif}}
 h1{{font-size:18px}}h2{{font-size:15px;margin-top:24px}}a{{color:#ffb31a}}img{{max-width:100%;border:6px solid #1d2721;border-radius:6px}}
 table{{border-collapse:collapse;width:100%;font:12px/1.4 ui-monospace,monospace}}td,th{{border-bottom:1px solid #26342c;padding:4px 6px;text-align:left;vertical-align:top;word-break:break-all}}
-tr.hit td{{color:#ffb31a}}</style></head><body><h1>What the server saw</h1><p><a href="/">Back</a></p>{body}</body></html>"""
+tr.hit td{{color:#ffb31a}}tr.bad td{{color:#ff6a58}}td:nth-child(-n+3),th{{white-space:nowrap}}td{{word-break:break-all}}h3{{font-size:14px;margin-top:18px}}
+pre{{background:#070b09;padding:8px;overflow:auto;max-height:260px;font-size:12px}}
+button{{font:inherit;background:#142219;color:#e6ebe4;border:1px solid #3a4b40;border-radius:6px;padding:8px 12px;cursor:pointer}}
+button[aria-pressed]{{background:#ffb31a;color:#1a1203;border-color:#ffb31a}}</style></head>
+<body><h1>What the server saw</h1><p><a href="/">Back</a> · <a href="/debug">Refresh</a></p>{stream_html}{body}</body></html>"""
 
 
 logging.basicConfig(

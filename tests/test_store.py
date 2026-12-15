@@ -78,7 +78,7 @@ def test_public_hides_upstream(tmp_path):
     assert "upstream_url" not in pub and "headers" not in pub
     assert pub["play_url"] == f"http://tv.lan:8088/s/{s.id}/index.m3u8"
     assert pub["live_url"] == "http://tv.lan:8088/live.m3u8"
-    assert set(pub) == {"id", "source_url", "title", "kind", "method", "is_live", "created_at", "play_url", "live_url"}
+    assert set(pub) == {"id", "source_url", "title", "kind", "method", "is_live", "created_at", "mode", "play_url", "live_url"}
 
 
 def test_config_dir_env_and_fallback(tmp_path, monkeypatch):
