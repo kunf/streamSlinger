@@ -25,11 +25,10 @@
   /* Lamps */
   --amber: #ffb31a;
   --amber-dim: #6b5220;   /* unlit lamp: decorative only */
-  --amber-low: #a07a2a;   /* half-lit lamp: text-safe (4.5:1 on panel) */
+  --amber-low: #a07a2a;   /* half-lit lamp: 5.0:1 in the lamp window; large text only on the panel */
   --amber-ink: #1a1203;
   --lampwhite: #f2ecdc;
   --red: #ff6a58;
-  --green: #5fd08a;
   /* Painted text */
   --ink: #e6ebe4;
   --ink-2: #a3b3a8;
@@ -39,7 +38,6 @@
   --lamp: "Doto", ui-monospace, monospace;
   --paint: "Saira Condensed", "Arial Narrow", sans-serif-condensed, var(--ui);
 
-  --r: 10px;
   --ease: cubic-bezier(.16, 1, .3, 1);
   color-scheme: dark;
 }
