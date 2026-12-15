@@ -1,0 +1,17 @@
+# Example: docker compose up -d   then open http://<host-ip>:8088/
+services:
+  streamslinger:
+    image: ghcr.io/kunf/streamslinger:latest
+    # build: .            # uncomment to build locally instead of pulling
+    container_name: streamslinger
+    ports:
+      - "8088:8088"
+    volumes:
+      - ./config:/config
+    environment:
+      - PUID=99            # Unraid: nobody
+      - PGID=100           # Unraid: users
+      - UPDATE_YTDLP_ON_START=true
+      - TZ=Etc/UTC
+    shm_size: "1gb"        # Chromium (Playwright) needs more than the 64MB default
+    restart: unless-stopped

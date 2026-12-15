@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>StreamSlinger</title>
+  <meta name="theme-color" content="#0b100d">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.png">
+  <link rel="preload" href="fonts/doto-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="app.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <h1 class="wordmark">StreamSlinger</h1>
+    <p class="status" id="status" data-state="checking">
+      <span class="lamp" aria-hidden="true"></span>
+      <span id="status-text">Connecting…</span>
+    </p>
+  </header>
+
+  <main>
+    <section class="board" id="board" aria-labelledby="board-cap" data-state="empty">
+      <div class="board-head">
+        <h2 class="cap" id="board-cap">Live channel</h2>
+        <p class="clock" id="clock" aria-hidden="true">--:--</p>
+      </div>
+
+      <div class="board-face" id="board-face" aria-live="polite">
+        <div class="display"><p class="board-title" id="board-title">No signal</p></div>
+        <p class="board-sub" id="board-sub">Send a stream below. It plays here and on your Apple TV.</p>
+      </div>
+
+      <div class="channel">
+        <p class="cap cap-sm" id="channel-cap">Play this in VLC</p>
+        <div class="linkrow">
+          <output class="url" id="channel-url" aria-labelledby="channel-cap">…/live.m3u8</output>
+          <button type="button" class="btn btn-ghost" data-copy-from="channel-url">
+            <svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy</span>
+          </button>
+        </div>
+        <details class="setup">
+          <summary>One-time Apple TV setup</summary>
+          <ol>
+            <li>Open VLC on the Apple TV and go to <b>Network Stream</b>.</li>
+            <li>Type the address above once and play it.</li>
+            <li>VLC keeps it in the list on that screen.</li>
+          </ol>
+          <p>From then on, send any stream here and pick that address in VLC.</p>
+        </details>
+      </div>
+    </section>
+
+    <form class="send" id="send" novalidate>
+      <label class="cap" for="url">Stream page URL</label>
+      <div class="sendrow">
+        <input id="url" name="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
+               placeholder="https://twitch.tv/…" required aria-describedby="send-hint">
+        <button class="btn btn-primary when-idle" id="send-btn" type="submit">Send</button>
+        <button class="btn btn-ghost when-busy" id="cancel-btn" type="button">Cancel</button>
+      </div>
+      <p class="hint" id="send-hint">Pasting a link sends it straight away.</p>
+      <p class="msg" id="send-msg" role="status" hidden></p>
+    </form>
+
+    <section class="recent" aria-labelledby="recent-cap">
+      <h2 class="cap" id="recent-cap">Recent</h2>
+      <ol class="list" id="list"></ol>
+      <p class="empty" id="empty" hidden>Streams you send land here. Tap <b>Put on channel</b> to bring one back to the TV.</p>
+    </section>
+  </main>
+
+  <template id="row-tpl">
+    <li class="row">
+      <div class="meta">
+        <p class="title"></p>
+        <p class="sub"><span class="host"></span> · <time></time><span class="onair">On channel</span></p>
+      </div>
+      <button type="button" class="btn btn-ghost act-live"><svg class="i" aria-hidden="true"><use href="#i-cast"/></svg><span>Put on channel</span></button>
+      <div class="tools">
+        <button type="button" class="btn btn-icon act-copy"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></button>
+        <button type="button" class="btn btn-icon act-del"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg></button>
+      </div>
+    </li>
+  </template>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-cast" viewBox="0 0 24 24"><path d="M3 16.5a4.5 4.5 0 0 1 4.5 4.5M3 12.5a8.5 8.5 0 0 1 8.5 8.5"/><path d="M3 8.5V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4.5"/><circle cx="3.5" cy="20.5" r=".5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10.5 11v5.5M13.5 11v5.5"/></symbol>
+  </svg>
+</body>
+</html>

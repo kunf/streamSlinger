@@ -1,0 +1,538 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-15T15:52:05+00:00",
+  "title": "Design System: StreamSlinger",
+  "extensions": {
+    "colorMeta": {
+      "ground": {
+        "role": "neutral",
+        "displayName": "Stand",
+        "canonical": "#0b100d",
+        "tonalRamp": [
+          "oklch(15% 0.005 158.8)",
+          "oklch(27% 0.006 158.8)",
+          "oklch(39% 0.008 158.8)",
+          "oklch(51% 0.009 158.8)",
+          "oklch(63% 0.010 158.8)",
+          "oklch(75% 0.008 158.8)",
+          "oklch(86% 0.007 158.8)",
+          "oklch(95% 0.006 158.8)"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Board Face",
+        "canonical": "#0f1f17",
+        "tonalRamp": [
+          "oklch(15% 0.013 161.4)",
+          "oklch(27% 0.017 161.4)",
+          "oklch(39% 0.020 161.4)",
+          "oklch(51% 0.024 161.4)",
+          "oklch(63% 0.026 161.4)",
+          "oklch(75% 0.022 161.4)",
+          "oklch(86% 0.019 161.4)",
+          "oklch(95% 0.016 161.4)"
+        ]
+      },
+      "panel-2": {
+        "role": "neutral",
+        "displayName": "Board Face Lower",
+        "canonical": "#142219",
+        "tonalRamp": [
+          "oklch(15% 0.012 155.7)",
+          "oklch(27% 0.016 155.7)",
+          "oklch(39% 0.020 155.7)",
+          "oklch(51% 0.023 155.7)",
+          "oklch(63% 0.025 155.7)",
+          "oklch(75% 0.021 155.7)",
+          "oklch(86% 0.018 155.7)",
+          "oklch(95% 0.015 155.7)"
+        ]
+      },
+      "housing": {
+        "role": "neutral",
+        "displayName": "Painted Steel",
+        "canonical": "#1d2721",
+        "tonalRamp": [
+          "oklch(15% 0.009 158.5)",
+          "oklch(27% 0.011 158.5)",
+          "oklch(39% 0.014 158.5)",
+          "oklch(51% 0.016 158.5)",
+          "oklch(63% 0.017 158.5)",
+          "oklch(75% 0.015 158.5)",
+          "oklch(86% 0.013 158.5)",
+          "oklch(95% 0.011 158.5)"
+        ]
+      },
+      "display": {
+        "role": "neutral",
+        "displayName": "Lamp Window",
+        "canonical": "#070b09",
+        "tonalRamp": [
+          "oklch(15% 0.004 165.0)",
+          "oklch(27% 0.005 165.0)",
+          "oklch(39% 0.006 165.0)",
+          "oklch(51% 0.007 165.0)",
+          "oklch(63% 0.008 165.0)",
+          "oklch(75% 0.007 165.0)",
+          "oklch(86% 0.006 165.0)",
+          "oklch(95% 0.005 165.0)"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Rule",
+        "canonical": "#26342c",
+        "tonalRamp": [
+          "oklch(15% 0.011 159.6)",
+          "oklch(27% 0.015 159.6)",
+          "oklch(39% 0.018 159.6)",
+          "oklch(51% 0.021 159.6)",
+          "oklch(63% 0.023 159.6)",
+          "oklch(75% 0.020 159.6)",
+          "oklch(86% 0.017 159.6)",
+          "oklch(95% 0.014 159.6)"
+        ]
+      },
+      "rule-strong": {
+        "role": "neutral",
+        "displayName": "Rule Strong",
+        "canonical": "#3a4b40",
+        "tonalRamp": [
+          "oklch(15% 0.013 156.5)",
+          "oklch(27% 0.017 156.5)",
+          "oklch(39% 0.021 156.5)",
+          "oklch(51% 0.025 156.5)",
+          "oklch(63% 0.027 156.5)",
+          "oklch(75% 0.023 156.5)",
+          "oklch(86% 0.020 156.5)",
+          "oklch(95% 0.017 156.5)"
+        ]
+      },
+      "amber": {
+        "role": "primary",
+        "displayName": "Incandescent Amber",
+        "canonical": "#ffb31a",
+        "tonalRamp": [
+          "oklch(15% 0.079 77.0)",
+          "oklch(27% 0.103 77.0)",
+          "oklch(39% 0.126 77.0)",
+          "oklch(51% 0.149 77.0)",
+          "oklch(63% 0.161 77.0)",
+          "oklch(75% 0.138 77.0)",
+          "oklch(86% 0.116 77.0)",
+          "oklch(95% 0.099 77.0)"
+        ]
+      },
+      "amber-hover": {
+        "role": "primary",
+        "displayName": "Amber Hover",
+        "canonical": "#ffc24a",
+        "tonalRamp": [
+          "oklch(15% 0.071 80.0)",
+          "oklch(27% 0.092 80.0)",
+          "oklch(39% 0.113 80.0)",
+          "oklch(51% 0.134 80.0)",
+          "oklch(63% 0.145 80.0)",
+          "oklch(75% 0.124 80.0)",
+          "oklch(86% 0.104 80.0)",
+          "oklch(95% 0.089 80.0)"
+        ]
+      },
+      "amber-pressed": {
+        "role": "primary",
+        "displayName": "Amber Pressed",
+        "canonical": "#e9a010",
+        "tonalRamp": [
+          "oklch(15% 0.076 75.0)",
+          "oklch(27% 0.098 75.0)",
+          "oklch(39% 0.121 75.0)",
+          "oklch(51% 0.143 75.0)",
+          "oklch(63% 0.154 75.0)",
+          "oklch(75% 0.132 75.0)",
+          "oklch(86% 0.111 75.0)",
+          "oklch(95% 0.095 75.0)"
+        ]
+      },
+      "amber-low": {
+        "role": "primary",
+        "displayName": "Half-Lit Amber",
+        "canonical": "#a07a2a",
+        "tonalRamp": [
+          "oklch(15% 0.050 82.4)",
+          "oklch(27% 0.065 82.4)",
+          "oklch(39% 0.080 82.4)",
+          "oklch(51% 0.095 82.4)",
+          "oklch(63% 0.102 82.4)",
+          "oklch(75% 0.087 82.4)",
+          "oklch(86% 0.074 82.4)",
+          "oklch(95% 0.063 82.4)"
+        ]
+      },
+      "amber-dim": {
+        "role": "primary",
+        "displayName": "Unlit Lamp",
+        "canonical": "#6b5220",
+        "tonalRamp": [
+          "oklch(15% 0.036 82.1)",
+          "oklch(27% 0.046 82.1)",
+          "oklch(39% 0.057 82.1)",
+          "oklch(51% 0.067 82.1)",
+          "oklch(63% 0.072 82.1)",
+          "oklch(75% 0.062 82.1)",
+          "oklch(86% 0.052 82.1)",
+          "oklch(95% 0.044 82.1)"
+        ]
+      },
+      "amber-ink": {
+        "role": "primary",
+        "displayName": "Lamp Ink",
+        "canonical": "#1a1203",
+        "tonalRamp": [
+          "oklch(15% 0.015 83.9)",
+          "oklch(27% 0.020 83.9)",
+          "oklch(39% 0.024 83.9)",
+          "oklch(51% 0.029 83.9)",
+          "oklch(63% 0.031 83.9)",
+          "oklch(75% 0.026 83.9)",
+          "oklch(86% 0.022 83.9)",
+          "oklch(95% 0.019 83.9)"
+        ]
+      },
+      "lampwhite": {
+        "role": "secondary",
+        "displayName": "Lamp White",
+        "canonical": "#f2ecdc",
+        "tonalRamp": [
+          "oklch(15% 0.010 89.8)",
+          "oklch(27% 0.014 89.8)",
+          "oklch(39% 0.017 89.8)",
+          "oklch(51% 0.020 89.8)",
+          "oklch(63% 0.021 89.8)",
+          "oklch(75% 0.018 89.8)",
+          "oklch(86% 0.015 89.8)",
+          "oklch(95% 0.013 89.8)"
+        ]
+      },
+      "red": {
+        "role": "secondary",
+        "displayName": "Home Red",
+        "canonical": "#ff6a58",
+        "tonalRamp": [
+          "oklch(15% 0.088 29.4)",
+          "oklch(27% 0.114 29.4)",
+          "oklch(39% 0.140 29.4)",
+          "oklch(51% 0.166 29.4)",
+          "oklch(63% 0.179 29.4)",
+          "oklch(75% 0.153 29.4)",
+          "oklch(86% 0.129 29.4)",
+          "oklch(95% 0.109 29.4)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#e6ebe4",
+        "tonalRamp": [
+          "oklch(15% 0.005 136.6)",
+          "oklch(27% 0.007 136.6)",
+          "oklch(39% 0.008 136.6)",
+          "oklch(51% 0.010 136.6)",
+          "oklch(63% 0.011 136.6)",
+          "oklch(75% 0.009 136.6)",
+          "oklch(86% 0.008 136.6)",
+          "oklch(95% 0.007 136.6)"
+        ]
+      },
+      "ink-2": {
+        "role": "neutral",
+        "displayName": "Ink 2",
+        "canonical": "#a3b3a8",
+        "tonalRamp": [
+          "oklch(15% 0.011 155.8)",
+          "oklch(27% 0.015 155.8)",
+          "oklch(39% 0.018 155.8)",
+          "oklch(51% 0.021 155.8)",
+          "oklch(63% 0.023 155.8)",
+          "oklch(75% 0.020 155.8)",
+          "oklch(86% 0.017 155.8)",
+          "oklch(95% 0.014 155.8)"
+        ]
+      },
+      "ink-3": {
+        "role": "neutral",
+        "displayName": "Ink 3",
+        "canonical": "#7d8f83",
+        "tonalRamp": [
+          "oklch(15% 0.013 156.4)",
+          "oklch(27% 0.017 156.4)",
+          "oklch(39% 0.020 156.4)",
+          "oklch(51% 0.024 156.4)",
+          "oklch(63% 0.026 156.4)",
+          "oklch(75% 0.022 156.4)",
+          "oklch(86% 0.019 156.4)",
+          "oklch(95% 0.016 156.4)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "board-display": {
+        "displayName": "Board Display",
+        "purpose": "Stream title in the board's lamp window only; 2.5rem from 640px; always line-height 1.2 on the 0.1em dot grid."
+      },
+      "board-clock": {
+        "displayName": "Board Clock",
+        "purpose": "Elapsed-seconds clock in the board head; 1.75rem from 640px; tabular numerals."
+      },
+      "wordmark": {
+        "displayName": "Wordmark",
+        "purpose": "StreamSlinger wordmark in the header, uppercase."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Painted section headings and field labels, uppercase."
+      },
+      "caption-sm": {
+        "displayName": "Caption Small",
+        "purpose": "Caption inside the board's channel strip."
+      },
+      "tag": {
+        "displayName": "Tag",
+        "purpose": "On channel tag in recent rows."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Recent stream names, two-line clamp."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default reading and input text."
+      },
+      "body-sm": {
+        "displayName": "Body Small",
+        "purpose": "Board subtitle, messages, setup steps, ghost button labels (600)."
+      },
+      "meta": {
+        "displayName": "Meta",
+        "purpose": "Status text, host and time, hint."
+      },
+      "link-mono": {
+        "displayName": "Link Mono",
+        "purpose": "The channel URL only; 0.8125rem under 400px."
+      }
+    },
+    "shadows": [
+      {
+        "name": "board-mount",
+        "value": "0 0 0 1px #000, 0 10px 30px -12px rgba(0, 0, 0, .7)",
+        "purpose": "The scoreboard only."
+      },
+      {
+        "name": "toast-lift",
+        "value": "0 6px 24px rgba(0, 0, 0, .45)",
+        "purpose": "The toast only."
+      },
+      {
+        "name": "input-focus-ring",
+        "value": "0 0 0 1px #ffb31a",
+        "purpose": "Doubles the send input border to 2px amber on focus."
+      }
+    ],
+    "focus": {
+      "outline": "2px solid #ffb31a",
+      "outlineOffset": "2px",
+      "borderRadius": "6px"
+    },
+    "lampGrid": {
+      "pitch": "0.1em",
+      "lineHeight": 1.2,
+      "rowsPerLine": 12,
+      "unlitDot": "radial-gradient(circle at .05em .05em, rgba(255, 179, 26, .14) .03em, transparent .036em)",
+      "backgroundPosition": ".2em .05em",
+      "padding": ".1em .2em"
+    },
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(.16, 1, .3, 1)",
+        "purpose": "All UI transitions."
+      },
+      {
+        "name": "control-transition",
+        "value": "150ms",
+        "purpose": "Button and input colour/border changes."
+      },
+      {
+        "name": "disclosure-and-toast",
+        "value": "180ms",
+        "purpose": "Setup chevron rotation; toast fade and 12px rise."
+      },
+      {
+        "name": "relight",
+        "value": "288ms steps(24, end), clip-path inset top to bottom",
+        "purpose": "Board title relights row by row when a new stream lands."
+      },
+      {
+        "name": "busy-pulse",
+        "value": "1.6s ease-in-out infinite, amber-low to amber",
+        "purpose": "Board title while extracting."
+      },
+      {
+        "name": "clock-tick",
+        "value": "250ms interval",
+        "purpose": "Elapsed-time clock in lamp numerals while sending."
+      },
+      {
+        "name": "toast-hold",
+        "value": "2400ms",
+        "purpose": "Toast visible duration."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "transitions 1ms, animations none",
+        "purpose": "prefers-reduced-motion: reduce."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "xs-max",
+        "value": "399px"
+      },
+      {
+        "name": "md",
+        "value": "640px"
+      }
+    ],
+    "container": {
+      "maxWidth": "720px"
+    }
+  },
+  "components": [
+    {
+      "name": "Primary Button (Send)",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one amber action that puts a stream on the board.",
+      "html": "<button class=\"ds-btn ds-btn-primary\">Send</button>",
+      "css": ":host{--ground:#0b100d;--panel:#0f1f17;--panel-2:#142219;--housing:#1d2721;--display:#070b09;--rule:#26342c;--rule-strong:#3a4b40;--amber:#ffb31a;--amber-low:#a07a2a;--amber-dim:#6b5220;--amber-ink:#1a1203;--lampwhite:#f2ecdc;--red:#ff6a58;--ink:#e6ebe4;--ink-2:#a3b3a8;--ink-3:#7d8f83;--ui:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',sans-serif;--lamp:'Doto',ui-monospace,monospace;--paint:'Saira Condensed','Arial Narrow',sans-serif;--ease:cubic-bezier(.16,1,.3,1)}.ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid transparent;background:none;cursor:pointer;font:600 .9375rem/1.5 var(--ui);white-space:nowrap;transition:background-color 150ms var(--ease),border-color 150ms var(--ease),color 150ms var(--ease)}.ds-btn:focus-visible{outline:2px solid var(--amber);outline-offset:2px}.ds-btn:disabled{opacity:.45;cursor:default}.ds-i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}.ds-btn-primary{background:var(--amber);color:var(--amber-ink);min-width:6.5rem;min-height:52px;font-size:1rem}.ds-btn-primary:hover:not(:disabled){background:#ffc24a}.ds-btn-primary:active:not(:disabled){background:#e9a010}"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Secondary actions: Copy, Cancel, Put on channel.",
+      "html": "<button class=\"ds-btn ds-btn-ghost\"><svg class=\"ds-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 16.5a4.5 4.5 0 0 1 4.5 4.5M3 12.5a8.5 8.5 0 0 1 8.5 8.5\"/><path d=\"M3 8.5V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4.5\"/><circle cx=\"3.5\" cy=\"20.5\" r=\".5\"/></svg><span>Put on channel</span></button>",
+      "css": ":host{--ground:#0b100d;--panel:#0f1f17;--panel-2:#142219;--housing:#1d2721;--display:#070b09;--rule:#26342c;--rule-strong:#3a4b40;--amber:#ffb31a;--amber-low:#a07a2a;--amber-dim:#6b5220;--amber-ink:#1a1203;--lampwhite:#f2ecdc;--red:#ff6a58;--ink:#e6ebe4;--ink-2:#a3b3a8;--ink-3:#7d8f83;--ui:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',sans-serif;--lamp:'Doto',ui-monospace,monospace;--paint:'Saira Condensed','Arial Narrow',sans-serif;--ease:cubic-bezier(.16,1,.3,1)}.ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid transparent;background:none;cursor:pointer;font:600 .9375rem/1.5 var(--ui);white-space:nowrap;transition:background-color 150ms var(--ease),border-color 150ms var(--ease),color 150ms var(--ease)}.ds-btn:focus-visible{outline:2px solid var(--amber);outline-offset:2px}.ds-btn:disabled{opacity:.45;cursor:default}.ds-i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}.ds-btn-ghost{border-color:var(--rule-strong);color:var(--ink)}.ds-btn-ghost:hover:not(:disabled){background:var(--panel-2);border-color:var(--ink-3)}.ds-btn-ghost:active:not(:disabled){background:var(--rule)}"
+    },
+    {
+      "name": "Icon Button",
+      "kind": "button",
+      "refersTo": "button-icon",
+      "description": "44px row tools; delete hovers to Home Red.",
+      "html": "<span style=\"display:inline-flex;gap:2px\"><button class=\"ds-btn ds-btn-icon\" aria-label=\"Copy link\"><svg class=\"ds-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"8.5\" y=\"8.5\" width=\"11\" height=\"11\" rx=\"2\"/><path d=\"M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2\"/></svg></button><button class=\"ds-btn ds-btn-icon ds-del\" aria-label=\"Delete\"><svg class=\"ds-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10.5 11v5.5M13.5 11v5.5\"/></svg></button></span>",
+      "css": ":host{--ground:#0b100d;--panel:#0f1f17;--panel-2:#142219;--housing:#1d2721;--display:#070b09;--rule:#26342c;--rule-strong:#3a4b40;--amber:#ffb31a;--amber-low:#a07a2a;--amber-dim:#6b5220;--amber-ink:#1a1203;--lampwhite:#f2ecdc;--red:#ff6a58;--ink:#e6ebe4;--ink-2:#a3b3a8;--ink-3:#7d8f83;--ui:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',sans-serif;--lamp:'Doto',ui-monospace,monospace;--paint:'Saira Condensed','Arial Narrow',sans-serif;--ease:cubic-bezier(.16,1,.3,1)}.ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid transparent;background:none;cursor:pointer;font:600 .9375rem/1.5 var(--ui);white-space:nowrap;transition:background-color 150ms var(--ease),border-color 150ms var(--ease),color 150ms var(--ease)}.ds-btn:focus-visible{outline:2px solid var(--amber);outline-offset:2px}.ds-btn:disabled{opacity:.45;cursor:default}.ds-i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}.ds-btn-icon{width:44px;padding:0;color:var(--ink-2)}.ds-btn-icon:hover:not(:disabled){color:var(--ink);background:var(--panel-2)}.ds-btn-icon:active:not(:disabled){background:var(--rule)}.ds-del:hover:not(:disabled){color:var(--red)}"
+    },
+    {
+      "name": "Stream URL Input",
+      "kind": "input",
+      "refersTo": "input-send",
+      "description": "The paste field with its painted label.",
+      "html": "<label class=\"ds-cap\" for=\"ds-url\">Stream page URL</label><input id=\"ds-url\" class=\"ds-input\" type=\"url\" placeholder=\"https://twitch.tv/…\">",
+      "css": ":host{--ground:#0b100d;--panel:#0f1f17;--panel-2:#142219;--housing:#1d2721;--display:#070b09;--rule:#26342c;--rule-strong:#3a4b40;--amber:#ffb31a;--amber-low:#a07a2a;--amber-dim:#6b5220;--amber-ink:#1a1203;--lampwhite:#f2ecdc;--red:#ff6a58;--ink:#e6ebe4;--ink-2:#a3b3a8;--ink-3:#7d8f83;--ui:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',sans-serif;--lamp:'Doto',ui-monospace,monospace;--paint:'Saira Condensed','Arial Narrow',sans-serif;--ease:cubic-bezier(.16,1,.3,1)}.ds-cap{display:block;margin-bottom:8px;font:700 .875rem/1.2 var(--paint);text-transform:uppercase;letter-spacing:.1em;color:var(--ink-2)}.ds-input{box-sizing:border-box;width:100%;min-height:52px;padding:0 14px;background:var(--panel);border:1px solid var(--rule-strong);border-radius:8px;font:400 1rem/1.5 var(--ui);color:var(--ink);caret-color:var(--amber);transition:border-color 150ms var(--ease)}.ds-input::placeholder{color:var(--ink-3)}.ds-input:hover{border-color:var(--ink-3)}.ds-input:focus-visible{outline:none;border-color:var(--amber);box-shadow:0 0 0 1px var(--amber)}.ds-input[aria-invalid=true]{border-color:var(--red)}"
+    },
+    {
+      "name": "Scoreboard",
+      "kind": "custom",
+      "refersTo": "board",
+      "description": "Signature: the live channel board with clock, dot-matrix lamp window and subtitle.",
+      "html": "<section class=\"ds-board\"><div class=\"ds-head\"><h2 class=\"ds-cap\">Live channel</h2><p class=\"ds-clock\">00<span class=\"ds-sep\"></span>12</p></div><div class=\"ds-face\"><div class=\"ds-display\"><p class=\"ds-title\">NBA: Celtics at Knicks</p></div><p class=\"ds-sub\">streameast.example · live</p></div></section>",
+      "css": ":host{--ground:#0b100d;--panel:#0f1f17;--panel-2:#142219;--housing:#1d2721;--display:#070b09;--rule:#26342c;--rule-strong:#3a4b40;--amber:#ffb31a;--amber-low:#a07a2a;--amber-dim:#6b5220;--amber-ink:#1a1203;--lampwhite:#f2ecdc;--red:#ff6a58;--ink:#e6ebe4;--ink-2:#a3b3a8;--ink-3:#7d8f83;--ui:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',sans-serif;--lamp:'Doto',ui-monospace,monospace;--paint:'Saira Condensed','Arial Narrow',sans-serif;--ease:cubic-bezier(.16,1,.3,1)}@font-face{font-family:'Doto';font-weight:100 900;src:url('/fonts/doto-latin.woff2') format('woff2')}@font-face{font-family:'Saira Condensed';font-weight:700;src:url('/fonts/saira-condensed-700-latin.woff2') format('woff2')}.ds-board{background:var(--panel);border:6px solid var(--housing);border-radius:6px;box-shadow:0 0 0 1px #000,0 10px 30px -12px rgba(0,0,0,.7);overflow:hidden;max-width:720px}.ds-head{display:flex;align-items:center;justify-content:space-between;padding:14px 16px 0}.ds-cap{margin:0;font:700 .875rem/1.2 var(--paint);text-transform:uppercase;letter-spacing:.1em;color:var(--lampwhite)}.ds-clock{margin:0;font:800 1.5rem/1 var(--lamp);color:var(--amber);font-variant-numeric:tabular-nums;letter-spacing:.02em}.ds-sep{display:inline-block;width:.3em;height:.7em;vertical-align:-.02em;background:radial-gradient(circle,currentColor .045em,transparent .05em) 50% 25%/.1em .1em no-repeat,radial-gradient(circle,currentColor .045em,transparent .05em) 50% 75%/.1em .1em no-repeat}.ds-face{padding:10px 16px 18px}.ds-display{font:800 1.875rem/1.2 var(--lamp);padding:.1em .2em;background-color:var(--display);background-image:radial-gradient(circle at .05em .05em,rgba(255,179,26,.14) .03em,transparent .036em);background-size:.1em .1em;background-position:.2em .05em;border-radius:3px;min-height:2.6em}.ds-title{margin:0;color:var(--amber);overflow-wrap:anywhere}.ds-sub{margin:10px 0 0;color:var(--lampwhite);font:400 .9375rem/1.5 var(--ui)}"
+    },
+    {
+      "name": "Channel URL Well",
+      "kind": "custom",
+      "refersTo": "channel-url",
+      "description": "Recessed monospace live-channel link with Copy.",
+      "html": "<div class=\"ds-row\"><output class=\"ds-url\">http://192.168.1.20:8088/live.m3u8</output><button class=\"ds-btn ds-btn-ghost\"><svg class=\"ds-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"8.5\" y=\"8.5\" width=\"11\" height=\"11\" rx=\"2\"/><path d=\"M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2\"/></svg><span>Copy</span></button></div>",
+      "css": ":host{--ground:#0b100d;--panel:#0f1f17;--panel-2:#142219;--housing:#1d2721;--display:#070b09;--rule:#26342c;--rule-strong:#3a4b40;--amber:#ffb31a;--amber-low:#a07a2a;--amber-dim:#6b5220;--amber-ink:#1a1203;--lampwhite:#f2ecdc;--red:#ff6a58;--ink:#e6ebe4;--ink-2:#a3b3a8;--ink-3:#7d8f83;--ui:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',sans-serif;--lamp:'Doto',ui-monospace,monospace;--paint:'Saira Condensed','Arial Narrow',sans-serif;--ease:cubic-bezier(.16,1,.3,1)}.ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid transparent;background:none;cursor:pointer;font:600 .9375rem/1.5 var(--ui);white-space:nowrap;transition:background-color 150ms var(--ease),border-color 150ms var(--ease),color 150ms var(--ease)}.ds-btn:focus-visible{outline:2px solid var(--amber);outline-offset:2px}.ds-btn:disabled{opacity:.45;cursor:default}.ds-i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}.ds-btn-ghost{border-color:var(--rule-strong);color:var(--ink)}.ds-btn-ghost:hover{background:var(--panel-2);border-color:var(--ink-3)}.ds-row{display:flex;gap:8px;padding:14px 16px;background:var(--panel-2)}.ds-url{flex:1;min-width:0;display:flex;align-items:center;min-height:44px;padding:10px 12px;background:var(--ground);border:1px solid var(--rule);border-radius:8px;font:500 .9375rem/1.3 ui-monospace,'SF Mono',Menlo,Consolas,monospace;color:var(--lampwhite);overflow-wrap:break-word;user-select:all}"
+    },
+    {
+      "name": "On Channel Tag",
+      "kind": "chip",
+      "refersTo": "onair-tag",
+      "description": "Marks the recent row that is on the live channel.",
+      "html": "<span class=\"ds-onair\">On channel</span>",
+      "css": ":host{--ground:#0b100d;--panel:#0f1f17;--panel-2:#142219;--housing:#1d2721;--display:#070b09;--rule:#26342c;--rule-strong:#3a4b40;--amber:#ffb31a;--amber-low:#a07a2a;--amber-dim:#6b5220;--amber-ink:#1a1203;--lampwhite:#f2ecdc;--red:#ff6a58;--ink:#e6ebe4;--ink-2:#a3b3a8;--ink-3:#7d8f83;--ui:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',sans-serif;--lamp:'Doto',ui-monospace,monospace;--paint:'Saira Condensed','Arial Narrow',sans-serif;--ease:cubic-bezier(.16,1,.3,1)}.ds-onair{display:inline-block;font:700 .75rem/1.4 var(--paint);letter-spacing:.1em;text-transform:uppercase;color:var(--amber-ink);background:var(--amber);padding:0 6px;border-radius:3px}"
+    },
+    {
+      "name": "Server Status",
+      "kind": "nav",
+      "refersTo": "status",
+      "description": "Header status lamp and text; amber when up, red when down.",
+      "html": "<p class=\"ds-status\"><span class=\"ds-lamp\"></span>Server ready</p> <p class=\"ds-status ds-down\"><span class=\"ds-lamp\"></span>Server down</p>",
+      "css": ":host{--ground:#0b100d;--panel:#0f1f17;--panel-2:#142219;--housing:#1d2721;--display:#070b09;--rule:#26342c;--rule-strong:#3a4b40;--amber:#ffb31a;--amber-low:#a07a2a;--amber-dim:#6b5220;--amber-ink:#1a1203;--lampwhite:#f2ecdc;--red:#ff6a58;--ink:#e6ebe4;--ink-2:#a3b3a8;--ink-3:#7d8f83;--ui:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',sans-serif;--lamp:'Doto',ui-monospace,monospace;--paint:'Saira Condensed','Arial Narrow',sans-serif;--ease:cubic-bezier(.16,1,.3,1)}.ds-status{display:inline-flex;align-items:center;gap:8px;margin:0 16px 0 0;font:400 .8125rem/1.5 var(--ui);color:var(--ink-2)}.ds-lamp{width:8px;height:8px;border-radius:50%;background:var(--amber)}.ds-down{color:var(--red)}.ds-down .ds-lamp{background:var(--red)}"
+    },
+    {
+      "name": "Toast",
+      "kind": "custom",
+      "refersTo": "toast",
+      "description": "Transient confirmation, bottom-centred.",
+      "html": "<div class=\"ds-toast\">On the channel. Press play in VLC.</div>",
+      "css": ":host{--ground:#0b100d;--panel:#0f1f17;--panel-2:#142219;--housing:#1d2721;--display:#070b09;--rule:#26342c;--rule-strong:#3a4b40;--amber:#ffb31a;--amber-low:#a07a2a;--amber-dim:#6b5220;--amber-ink:#1a1203;--lampwhite:#f2ecdc;--red:#ff6a58;--ink:#e6ebe4;--ink-2:#a3b3a8;--ink-3:#7d8f83;--ui:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',sans-serif;--lamp:'Doto',ui-monospace,monospace;--paint:'Saira Condensed','Arial Narrow',sans-serif;--ease:cubic-bezier(.16,1,.3,1)}.ds-toast{display:inline-block;background:var(--lampwhite);color:var(--ground);padding:10px 16px;border-radius:8px;font:600 .9375rem/1.5 var(--ui);box-shadow:0 6px 24px rgba(0,0,0,.45)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Stadium Scoreboard",
+    "overview": "The live channel is a lit scoreboard bolted into a dark stand. One board, a matte bottle-green face in a painted steel housing, tells you what is on right now in amber dot-matrix lamps; everything else on the page (the paste field, the recent list, the setup hint) serves that board and stays quiet around it. The board is the only place lamps burn, so its state is legible at a glance from across a room: unlit lamps for no signal, half-lit and pulsing while a stream is being extracted, full amber when the channel is set.\n\nEverything outside the lamp window is read or operated, not watched, and speaks in the platform's own sans. Panel captions are painted on, in a condensed uppercase face, the way a stadium stencils section names onto steel. The board relights row by row when a new title lands and its clock counts elapsed seconds in lamp numerals while work is in progress; that is the motion vocabulary, and it is mechanical (stepped), not fluid.\n\nThe world refuses the generic dark media-server dashboard: no card grids, no sidebar, no single-accent-on-grey chrome, and no neon glow. Lamps are flat discs of colour, the way a photographed scoreboard reads, never haloed.",
+    "keyCharacteristics": [
+      "One lit object per screen: the scoreboard, with amber lamps only inside it (plus the Send button and the On channel tag, which are the board's own colour carried to the actions that feed it).",
+      "Three voices with strict territories: Doto lamps on the board, Saira Condensed painted captions, system sans for everything else.",
+      "Dark green-black ground, tonal panels, hairline rules; one soft drop shadow, on the board alone.",
+      "Single centred column, 720px max, phone-first.",
+      "Stepped, mechanical motion that vanishes under reduced motion."
+    ],
+    "rules": [
+      {
+        "name": "The Lamps Live On The Board Rule",
+        "body": "Amber is light, not decoration: it appears as text only inside the board (title, clock) and as a fill only on things that put a stream on the board (Send, On channel tag) or confirm it is reachable (status lamp, focus). If amber shows up somewhere that is neither, it is wrong.",
+        "section": "colors"
+      },
+      {
+        "name": "The Red Means Failed Rule",
+        "body": "Home Red is reserved for something that did not work. It is never a brand accent, a hover colour for neutral actions, or a highlight.",
+        "section": "colors"
+      },
+      {
+        "name": "The Dot Grid Rule",
+        "body": "Doto is set only at line-height 1.2 (twelve dot rows per line) with padding in tenths of an em, and the unlit lamp pattern behind it is a 0.1em radial-gradient grid offset to the same origin, so lit and unlit lamps share one pitch. Any new lamp surface keeps font size, line-height and padding in em multiples of 0.1, or the dots drift off the bulbs.",
+        "section": "typography"
+      },
+      {
+        "name": "The Three Voices Rule",
+        "body": "Lamp, paint, and reading type never trade places: no Doto outside the board, no Saira Condensed in sentence case or for body copy, no system sans inside the lamp window.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat Lamp Rule",
+        "body": "Lamps never glow. No text-shadow, blur, bloom or amber box-shadow on lit elements; brightness is carried by colour alone (full, half-lit, unlit).",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** keep amber (#ffb31a) for lamps on the board and for the actions that feed the board (Send, On channel tag, focus).",
+      "**Do** set every Doto surface at line-height 1.2 with em padding in multiples of 0.1, over the 0.1em unlit-lamp grid.",
+      "**Do** use Saira Condensed 700 uppercase with 0.1em tracking for captions and labels (0.06em for the wordmark).",
+      "**Do** keep lamp states to three brightnesses: full (#ffb31a), half-lit (#a07a2a), unlit (#6b5220, decorative only).",
+      "**Do** keep touch targets at 44px minimum (52px for the send row).",
+      "**Do** make motion stepped and mechanical (the 24-step relight, the ticking clock) and drop it entirely under reduced motion."
+    ],
+    "donts": [
+      "**Don't** put Doto anywhere off the board: not headings, not buttons, not empty states.",
+      "**Don't** add glow, bloom, text-shadow or amber box-shadows to lamps.",
+      "**Don't** use Home Red (#ff6a58) for anything but failure.",
+      "**Don't** add cards, sidebars or a second accent hue; new content goes into the single 720px column as hairline-separated rows.",
+      "**Don't** use Half-Lit Amber (#a07a2a) for small text on the open panel; it is text-safe only inside the lamp window or at clock size.",
+      "**Don't** shadow anything except the board and the toast."
+    ]
+  }
+}
