@@ -216,3 +216,42 @@ def test_relay_survives_expired_variant_links_and_flaky_upstream(tmp_path):
         return relay_retries
 
     assert asyncio.run(run()) == [200] * 8
+
+
+def test_stalled_segment_is_cut_off_not_hung(tmp_path, monkeypatch):
+    import asyncio
+
+    import httpx
+
+    import app.proxy as proxy
+    from app.store import Store, Stream
+
+    monkeypatch.setattr(proxy, "STALL_TIMEOUT", 0.3)
+
+    class Stall(httpx.AsyncByteStream):
+        def __init__(self, first: bool):
+            self.first = first
+
+        async def __aiter__(self):
+            if self.first:
+                yield b"\x47" * 188
+            await asyncio.sleep(30)  # upstream goes silent
+            yield b"never"
+
+    def origin(request):
+        return httpx.Response(200, headers={"content-type": "video/mp2t"},
+                              stream=Stall(first="mid" in request.url.path))
+
+    async def run():
+        store = Store(tmp_path)
+        s = store.add(Stream(id="", source_url="https://site/a", title="t", kind="hls", method="yt-dlp",
+                             is_live=True, created_at="now", upstream_url="https://cdn.example/m.m3u8"))
+        relay = proxy.Relay(store, httpx.AsyncClient(transport=httpx.MockTransport(origin)), None, None)
+        before = await asyncio.wait_for(relay.part(s, "https://cdn.example/before.ts", "http://lan", None), 5)
+        mid = await asyncio.wait_for(relay.part(s, "https://cdn.example/mid.ts", "http://lan", None), 5)
+        got = b"".join([c async for c in mid.body_iterator])
+        return before.status_code, len(got), [e["status"] for e in relay.events[s.id]]
+
+    status, size, events = asyncio.run(asyncio.wait_for(run(), 10))
+    assert status == 504 and size == 188
+    assert events.count("stalled") == 2

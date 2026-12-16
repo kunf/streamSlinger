@@ -313,9 +313,6 @@ async def _sniff_with_browser(browser, url: str, timeout: float) -> Resolved:
             cap.found.set()
         log.info("sniffer captured %s %s", kind, request.url)
 
-    async def on_request(request):
-        await consider(request, kind_from_url(request.url))
-
     async def on_response(response):
         ct = (await _safe_header(response, "content-type")).lower()
         if len(netlog) < 300:
@@ -324,11 +321,23 @@ async def _sniff_with_browser(browser, url: str, timeout: float) -> Resolved:
             except Exception:  # noqa: BLE001
                 rtype = "?"
             netlog.append({"status": response.status, "type": rtype, "content_type": ct[:60], "url": response.url[:400]})
-        # Manifests without a telltale extension: classify by content type.
-        if kind_from_url(response.url) is not None:
-            return
-        if "mpegurl" in ct or "dash+xml" in ct:
-            await consider(response.request, kind_from_url(response.url, ct))
+        # Only take media the server actually served. Players often try one
+        # CDN, get refused (403) and fail over to another; the refused URL
+        # would be useless to us too.
+        kind = kind_from_url(response.url, ct)
+        if kind is not None:
+            if response.status >= 400:
+                log.info("sniffer skipped refused %s (%s) %s", kind, response.status, response.url)
+                return
+            if kind == "hls" and response.status == 200:
+                try:
+                    body = await response.body()
+                except Exception:  # noqa: BLE001 - body unavailable: trust the URL/type
+                    body = b"#EXTM3U"
+                if not body[:64].lstrip(b"\xef\xbb\xbf \r\n\t").startswith(b"#EXTM3U"):
+                    log.info("sniffer skipped non-playlist response %s", response.url)
+                    return
+            await consider(response.request, kind)
             return
         # Disguised playlists (served as .png/.txt/.js/json, octet-stream...):
         # peek at the body for the HLS signature.
@@ -354,7 +363,6 @@ async def _sniff_with_browser(browser, url: str, timeout: float) -> Resolved:
             except Exception:  # noqa: BLE001
                 pass
 
-    context.on("request", on_request)
     context.on("response", on_response)
     context.on("page", on_page)
 
