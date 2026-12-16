@@ -261,7 +261,17 @@ button, input { font: inherit; color: inherit; }
   overflow-wrap: anywhere;
 }
 .sub { margin-top: 2px; font-size: .8125rem; color: var(--ink-2); display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
-.host { overflow-wrap: anywhere; }
+.host {
+  display: inline-flex; align-items: center; gap: 4px;
+  margin: -6px -4px; padding: 6px 4px; min-height: 32px;
+  background: none; border: 0; border-radius: 4px; cursor: pointer;
+  font: inherit; color: inherit; text-align: left;
+  overflow-wrap: anywhere;
+  text-decoration: underline dotted var(--ink-3); text-underline-offset: 3px;
+  transition: color 150ms var(--ease);
+}
+.host:hover { color: var(--ink); text-decoration-color: currentColor; }
+.host .i-sm { width: 14px; height: 14px; opacity: .7; }
 .onair {
   display: none;
   font: 700 .75rem/1.4 var(--paint);
