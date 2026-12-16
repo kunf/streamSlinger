@@ -117,6 +117,13 @@ _URI_ATTR = re.compile(r'URI="([^"]*)"')
 
 _BANDWIDTH = re.compile(r"BANDWIDTH=(\d+)")
 RETRIES = int(os.environ.get("UPSTREAM_RETRIES", "3"))
+# A segment whose upstream sends nothing for this long is abandoned, so VLC
+# can move on instead of waiting forever on a stalled download.
+STALL_TIMEOUT = float(os.environ.get("STALL_TIMEOUT", "15"))
+
+
+async def _next_chunk(it):
+    return await asyncio.wait_for(it.__anext__(), STALL_TIMEOUT)
 
 
 def variant_urls(text: str, base_url: str) -> list[str]:
@@ -249,7 +256,7 @@ class Relay:
         self.snapshots: dict[str, dict[str, str]] = {}
 
     def note(self, stream_id: str, what: str, status: int | str, url: str, extra: str = "") -> None:
-        self.events.setdefault(stream_id, deque(maxlen=80)).append(
+        self.events.setdefault(stream_id, deque(maxlen=200)).append(
             {"t": time.strftime("%H:%M:%S"), "what": what, "status": status, "url": url[:300], "extra": extra}
         )
 
@@ -480,11 +487,16 @@ class Relay:
         # our "identity" request; such responses lose their length headers.
         raw = resp.aiter_bytes()
         first = b""
+        started = time.monotonic()
         try:
-            async for chunk in raw:
-                if chunk:
-                    first = chunk
-                    break
+            while not first:
+                first = await _next_chunk(raw)
+        except StopAsyncIteration:
+            pass
+        except asyncio.TimeoutError:
+            await resp.aclose()
+            self.note(stream.id, "segment", "stalled", upstream, f"no data for {STALL_TIMEOUT:.0f}s; skipped")
+            return _error(504, "upstream stalled")
         except Exception as exc:  # noqa: BLE001
             await resp.aclose()
             self.note(stream.id, "part", "error", upstream, f"{type(exc).__name__}: {exc}"[:200])
@@ -511,7 +523,7 @@ class Relay:
         if whole and first.startswith(IMAGE_MAGICS):
             while len(first) < 64 * 1024:
                 try:
-                    more = await raw.__anext__()
+                    more = await _next_chunk(raw)
                 except (StopAsyncIteration, Exception):  # noqa: BLE001
                     break
                 first += more
@@ -524,8 +536,21 @@ class Relay:
         async def body():
             if first:
                 yield first
-            async for chunk in raw:
+            while True:
+                try:
+                    chunk = await _next_chunk(raw)
+                except StopAsyncIteration:
+                    break
+                except asyncio.TimeoutError:
+                    self.note(stream.id, "segment", "stalled", upstream, f"stopped mid-download for {STALL_TIMEOUT:.0f}s; cut off")
+                    break
+                except Exception as exc:  # noqa: BLE001
+                    self.note(stream.id, "segment", "error", upstream, f"mid-download: {type(exc).__name__}"[:200])
+                    break
                 yield chunk
+            took = time.monotonic() - started
+            if took > 8:
+                self.note(stream.id, "segment", "slow", upstream, f"took {took:.0f}s to download")
 
         headers = {k: resp.headers[k] for k in PASS_HEADERS if k in resp.headers}
         if headers.pop("content-encoding", "identity").lower() != "identity" or disguised:
