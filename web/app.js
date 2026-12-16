@@ -92,8 +92,10 @@ function renderList() {
     row.classList.toggle("is-live", s.id === state.liveId);
     row.querySelector(".title").textContent = name;
     row.querySelector(".title").title = name;
-    row.querySelector(".host").title = s.source_url;
-    row.querySelector(".host").textContent = hostOf(s.source_url);
+    const src = row.querySelector(".act-src");
+    src.title = `Copy source link: ${s.source_url}`;
+    src.setAttribute("aria-label", `Copy source link ${s.source_url}`);
+    row.querySelector(".host-name").textContent = hostOf(s.source_url);
     const t = row.querySelector("time");
     t.dateTime = s.created_at;
     t.textContent = ago(s.created_at);
@@ -267,6 +269,10 @@ el.list.addEventListener("click", async (e) => {
   const item = state.items.find((s) => s.id === id);
   if (!item) return;
 
+  if (btn.classList.contains("act-src")) {
+    copy(item.source_url, "Source link copied");
+    return;
+  }
   if (btn.classList.contains("act-copy")) {
     copy(item.play_url, "Direct link copied");
     return;
