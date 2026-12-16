@@ -167,3 +167,52 @@ def test_relay_falls_back_from_chrome_client_and_remembers(tmp_path):
 
     assert asyncio.run(run()) == (200, 200, "httpx")
     assert calls == {"chrome": 1, "plain": 2}  # chrome tried once, then skipped
+
+
+def test_relay_survives_expired_variant_links_and_flaky_upstream(tmp_path):
+    """Variant URLs carry a token that rotates on every master fetch, and the
+    origin throws occasional 503s. VLC keeps reloading the *old* variant URL;
+    the relay must keep answering 200 with a fresh playlist."""
+    import asyncio
+    from urllib.parse import parse_qs, urlsplit
+
+    import httpx
+
+    from app.proxy import Relay, b64url_decode
+    from app.store import Store, Stream
+
+    state = {"tok": 0, "n": 0}
+
+    def origin(request):
+        state["n"] += 1
+        if state["n"] % 4 == 0:  # flaky CDN
+            return httpx.Response(503)
+        url = request.url
+        if url.path == "/master.m3u8":
+            state["tok"] += 1
+            return httpx.Response(200, text=f"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nv.m3u8?tok={state['tok']}\n")
+        if url.path == "/v.m3u8":
+            if url.params.get("tok") != str(state["tok"]):
+                return httpx.Response(403, text="token expired")
+            return httpx.Response(200, text="#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\nseg1.ts\n")
+        return httpx.Response(404)
+
+    async def run():
+        store = Store(tmp_path)
+        s = store.add(Stream(id="", source_url="https://site/a", title="t", kind="hls", method="yt-dlp",
+                             is_live=True, created_at="now", upstream_url="https://cdn.example/master.m3u8"))
+        relay = Relay(store, httpx.AsyncClient(transport=httpx.MockTransport(origin)), None, None)
+        relay_retries = []
+        master = await relay.direct_index(s, "http://lan:8088")
+        variant_proxied = [l for l in master.body.decode().splitlines() if l.startswith("http")][0]
+        variant = b64url_decode(parse_qs(urlsplit(variant_proxied).query)["u"][0])
+        # VLC reloads the same variant URL many times; rotate the token in between.
+        for _ in range(8):
+            state["tok"] += 1  # someone else fetched the master: our link is now stale
+            r = await relay.part(s, variant, "http://lan:8088", None)
+            relay_retries.append(r.status_code)
+            if hasattr(r, "body") and r.status_code == 200:
+                assert "#EXTINF" in r.body.decode()
+        return relay_retries
+
+    assert asyncio.run(run()) == [200] * 8

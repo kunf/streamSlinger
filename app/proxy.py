@@ -116,6 +116,25 @@ _URI_ATTR = re.compile(r'URI="([^"]*)"')
 
 
 _BANDWIDTH = re.compile(r"BANDWIDTH=(\d+)")
+RETRIES = int(os.environ.get("UPSTREAM_RETRIES", "3"))
+
+
+def variant_urls(text: str, base_url: str) -> list[str]:
+    """Absolute URLs of a master playlist's sub-playlists, in order
+    (variant streams, then EXT-X-MEDIA renditions)."""
+    out, want_uri = [], False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("#EXT-X-STREAM-INF"):
+            want_uri = True
+        elif line.startswith("#EXT-X-MEDIA") and "URI=" in line:
+            m = _URI_ATTR.search(line)
+            if m:
+                out.append(urljoin(base_url, m.group(1)))
+        elif want_uri and line and not line.startswith("#"):
+            out.append(urljoin(base_url, line))
+            want_uri = False
+    return out
 
 
 def best_variant_only(text: str) -> str:
@@ -219,6 +238,8 @@ class Relay:
         # Chrome-fingerprinted client for streams found by the browser sniffer.
         self.chrome = chrome
         self.client_for: dict[str, str] = {}  # stream id -> "chrome" | "httpx" that worked
+        self.variants: dict[str, list[str]] = {}  # stream id -> sub-playlist URLs of the last master
+        self.remap: dict[str, str] = {}  # expired sub-playlist URL -> its current replacement
         self.resolver = resolver
         self.remuxer = remuxer
         self._last_reresolve: dict[str, float] = {}
@@ -261,6 +282,55 @@ class Relay:
         if use_chrome and resp.status_code < 400:
             self.client_for[stream.id] = "httpx"
         return resp
+
+    async def _open_retry(self, stream: Stream, url: str, headers: dict[str, str], what: str):
+        """``_open`` with a few quick retries on connection errors and 5xx/429,
+        so one upstream hiccup doesn't become a frozen picture in VLC."""
+        last_exc: Exception | None = None
+        for attempt in range(1, RETRIES + 1):
+            try:
+                resp = await self._open(stream, url, headers)
+            except Exception as exc:  # noqa: BLE001
+                last_exc, resp = exc, None
+                reason = type(exc).__name__
+            else:
+                if resp.status_code < 500 and resp.status_code != 429:
+                    return resp
+                reason = str(resp.status_code)
+                if attempt == RETRIES:
+                    return resp
+                await resp.aclose()
+            if attempt < RETRIES:
+                self.note(stream.id, what, "retry", url, f"attempt {attempt} failed ({reason})")
+                await asyncio.sleep(0.4 * attempt)
+        assert last_exc is not None
+        raise last_exc
+
+    async def _fresh_variant(self, stream: Stream, old: str) -> str | None:
+        """A sub-playlist URL stopped working (expired token): re-read the
+        master and return the current URL of the same variant/rendition."""
+        known = self.variants.get(stream.id) or []
+        try:
+            resp = await self._open_retry(stream, stream.upstream_url, self._upstream_headers(stream), "master")
+            try:
+                body = await resp.aread()
+            finally:
+                await resp.aclose()
+        except Exception:  # noqa: BLE001
+            return None
+        if resp.status_code >= 400:
+            asyncio.create_task(self.reresolve(stream))  # the master expired too
+            return None
+        fresh = variant_urls(body.decode("utf-8", errors="replace"), str(resp.url))
+        if not fresh:
+            return None
+        self.variants[stream.id] = fresh
+        if old in known and len(known) == len(fresh):
+            new = fresh[known.index(old)]
+        else:  # match by path, ignoring the (token) query string
+            path = urlsplit(old).path
+            new = next((u for u in fresh if urlsplit(u).path == path), None)
+        return new if new and new != old else None
 
     @staticmethod
     def use_remux(stream: Stream) -> bool:
@@ -310,7 +380,7 @@ class Relay:
         prefix = f"{base}/s/{stream.id}/p"
         for attempt in (1, 2):
             try:
-                resp = await self._open(stream, stream.upstream_url, self._upstream_headers(stream))
+                resp = await self._open_retry(stream, stream.upstream_url, self._upstream_headers(stream), "master")
                 try:
                     body = await resp.aread()
                 finally:
@@ -334,6 +404,8 @@ class Relay:
             self.note(stream.id, "master", "not HLS", stream.upstream_url, text[:80])
             return _error(502, "upstream did not return an HLS playlist")
         self.snapshot(stream.id, "master", text)
+        if "#EXT-X-STREAM-INF" in text:
+            self.variants[stream.id] = variant_urls(text, str(resp.url))
         if best_only:
             text = best_variant_only(text)
         return _playlist_response(rewrite_playlist(text, str(resp.url), lambda u: proxied_url(prefix, u)))
@@ -341,11 +413,42 @@ class Relay:
     # -- /s/{id}/p?u=... ----------------------------------------------------
     async def part(self, stream: Stream, upstream: str, base: str, range_header: str | None) -> Response:
         prefix = f"{base}/s/{stream.id}/p"
+        original = upstream
+        upstream = self.remap.get(upstream, upstream)
+        is_sub = (
+            upstream in self.variants.get(stream.id, ())
+            or original in self.remap
+            or looks_like_playlist(upstream, "")
+        )
         try:
-            resp = await self._open(stream, upstream, self._upstream_headers(stream, range_header))
+            resp = await self._open_retry(stream, upstream, self._upstream_headers(stream, range_header), "part")
         except Exception as exc:  # noqa: BLE001 - httpx/curl errors alike
             self.note(stream.id, "part", "error", upstream, f"{type(exc).__name__}: {exc}"[:200])
-            return _error(502, f"upstream error: {exc}")
+            resp = None
+            if not is_sub:
+                return _error(502, f"upstream error: {exc}")
+
+        # A sub-playlist link expired or broke: swap in the current link for
+        # the same variant from a fresh master, instead of leaving VLC stuck.
+        if is_sub and (resp is None or 400 <= resp.status_code < 500 or resp.status_code >= 500):
+            new = await self._fresh_variant(stream, original if original in self.variants.get(stream.id, ()) else upstream)
+            if new is not None:
+                self.note(stream.id, "playlist", "refreshed", new, "expired variant link replaced from a fresh master")
+                try:
+                    fresh = await self._open_retry(stream, new, self._upstream_headers(stream), "part")
+                except Exception:  # noqa: BLE001
+                    fresh = None
+                if fresh is not None and fresh.status_code < 400:
+                    if resp is not None:
+                        await resp.aclose()
+                    resp, upstream = fresh, new
+                    self.remap[original] = new
+                    if len(self.remap) > 500:
+                        self.remap.pop(next(iter(self.remap)))
+                elif fresh is not None:
+                    await fresh.aclose()
+            if resp is None:
+                return _error(502, "upstream error")
 
         if resp.status_code >= 400:
             try:
