@@ -77,6 +77,9 @@ def make_chrome_session():
     Stream CDNs used by sports sites often refuse (403) or stall connections
     whose TLS/HTTP2 fingerprint isn't a browser's, even with the right
     headers. Returns None when curl_cffi isn't installed."""
+    if os.environ.get("UPSTREAM_CLIENT", "auto").lower() in ("httpx", "plain", "off"):
+        log.info("UPSTREAM_CLIENT=%s: Chrome-like client disabled", os.environ["UPSTREAM_CLIENT"])
+        return None
     try:
         from curl_cffi.requests import AsyncSession
     except ImportError:  # pragma: no cover - dependency is in requirements
@@ -215,6 +218,7 @@ class Relay:
         self.client = client
         # Chrome-fingerprinted client for streams found by the browser sniffer.
         self.chrome = chrome
+        self.client_for: dict[str, str] = {}  # stream id -> "chrome" | "httpx" that worked
         self.resolver = resolver
         self.remuxer = remuxer
         self._last_reresolve: dict[str, float] = {}
@@ -232,11 +236,31 @@ class Relay:
         self.snapshots.setdefault(stream_id, {})[name] = text[:4000]
 
     async def _open(self, stream: Stream, url: str, headers: dict[str, str]):
-        """Start a streaming GET upstream; caller must aclose() the response."""
-        if self.chrome is not None and stream.method == "browser":
-            r = await self.chrome.request("GET", url, headers=headers, stream=True)
-            return _CffiResponse(r)
-        return await self.client.send(self.client.build_request("GET", url, headers=headers), stream=True)
+        """Start a streaming GET upstream; caller must aclose() the response.
+
+        Browser-found streams try the Chrome-fingerprinted client first and
+        fall back to plain httpx if it errors or is refused; whichever client
+        works is then remembered for that stream."""
+        use_chrome = (
+            self.chrome is not None and stream.method == "browser" and self.client_for.get(stream.id) != "httpx"
+        )
+        if use_chrome:
+            try:
+                r = _CffiResponse(await self.chrome.request("GET", url, headers=headers, stream=True))
+            except Exception as exc:  # noqa: BLE001
+                if self.client_for.get(stream.id) == "chrome":
+                    raise
+                self.note(stream.id, "client", "fallback", url, f"chrome-like client failed ({type(exc).__name__}); trying plain client")
+            else:
+                if r.status_code < 400 or self.client_for.get(stream.id) == "chrome":
+                    self.client_for[stream.id] = "chrome"
+                    return r
+                await r.aclose()
+                self.note(stream.id, "client", "fallback", url, f"chrome-like client got {r.status_code}; trying plain client")
+        resp = await self.client.send(self.client.build_request("GET", url, headers=headers), stream=True)
+        if use_chrome and resp.status_code < 400:
+            self.client_for[stream.id] = "httpx"
+        return resp
 
     @staticmethod
     def use_remux(stream: Stream) -> bool:

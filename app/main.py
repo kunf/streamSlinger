@@ -398,7 +398,8 @@ def render_stream_section(stream, relay) -> str:
     return f"""<h2>Live channel</h2>
 <p><b>{esc(stream.title)}</b><br>Found by: {esc(stream.method)} · type: {esc(stream.kind)} · live: {stream.is_live}
 <br>Playback: <b>{'compatibility (ffmpeg remux)' if remux else 'direct relay'}</b> (setting: {esc(stream.mode)})
-<br>Upstream host: {esc(urlsplit(stream.upstream_url).hostname or '')}</p>
+<br>Upstream host: {esc(urlsplit(stream.upstream_url).hostname or '')}
+<br>Upstream client: {esc(relay.client_for.get(stream.id) or ('chrome-like, falls back to plain' if relay.chrome is not None and stream.method == 'browser' else 'plain'))}</p>
 <p>If VLC freezes or has no sound, try the other playback mode, then reopen the channel in VLC.<br>{buttons}</p>
 <script>document.querySelectorAll('[data-mode]').forEach(b => b.onclick = async () => {{
   const r = await fetch('/api/streams/{esc(stream.id)}/mode', {{method: 'POST', headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify({{mode: b.dataset.mode}})}});

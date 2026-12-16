@@ -123,3 +123,47 @@ def test_ts_sync_offset_finds_packets_after_fake_image_header():
     assert ts_sync_offset(png + ts) == len(png)
     assert ts_sync_offset(ts) == 0
     assert ts_sync_offset(png) is None
+
+
+def test_relay_falls_back_from_chrome_client_and_remembers(tmp_path):
+    """A Chrome-like client refused (403) -> plain httpx is tried and kept."""
+    import asyncio
+
+    import httpx
+
+    from app.proxy import Relay
+    from app.store import Store, Stream
+
+    calls = {"chrome": 0, "plain": 0}
+
+    class FakeChromeResp:
+        status_code = 403
+        headers = {"server": "cdn"}
+        url = "https://cdn.example/x.m3u8"
+
+        async def aiter_content(self):
+            yield b"denied"
+
+        async def aclose(self):
+            pass
+
+    class FakeChrome:
+        async def request(self, method, url, headers=None, stream=True):
+            calls["chrome"] += 1
+            return FakeChromeResp()
+
+    def plain(request):
+        calls["plain"] += 1
+        return httpx.Response(200, text="#EXTM3U\n#EXTINF:2,\nseg.ts\n")
+
+    async def run():
+        store = Store(tmp_path)
+        s = store.add(Stream(id="", source_url="https://site/a", title="t", kind="hls", method="browser",
+                             is_live=True, created_at="now", upstream_url="https://cdn.example/x.m3u8"))
+        relay = Relay(store, httpx.AsyncClient(transport=httpx.MockTransport(plain)), None, None, chrome=FakeChrome())
+        r1 = await relay.direct_index(s, "http://lan:8088")
+        r2 = await relay.direct_index(s, "http://lan:8088")
+        return r1.status_code, r2.status_code, relay.client_for[s.id]
+
+    assert asyncio.run(run()) == (200, 200, "httpx")
+    assert calls == {"chrome": 1, "plain": 2}  # chrome tried once, then skipped
