@@ -158,3 +158,22 @@ def test_clean_headers():
         "accept-encoding": "gzip", "range": "bytes=0-", "host": "cdn", "sec-fetch-mode": "cors",
     })
     assert out == {"Referer": "https://p/", "User-Agent": "UA", "Cookie": "a=1", "Sec-Fetch-Mode": "cors"}
+
+
+def test_playlist_verdict_tells_preroll_ads_from_live_streams():
+    from app.extract.browser import playlist_verdict
+
+    ad = "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:5,\na1.ts\n#EXTINF:5,\na2.ts\n#EXTINF:5,\na3.ts\n#EXT-X-ENDLIST\n"
+    live = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:9001\n#EXTINF:6,\ns1.ts\n#EXTINF:6,\ns2.ts\n"
+    movie = "#EXTM3U\n" + "#EXTINF:10,\nm.ts\n" * 30 + "#EXT-X-ENDLIST\n"
+    master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv.m3u8\n"
+    bodies = {"https://ads.example/ad.m3u8": ad, "https://cdn.example/live.m3u8": live,
+              "https://cdn.example/movie.m3u8": movie, "https://cdn.example/master.m3u8": master}
+    assert playlist_verdict("https://ads.example/ad.m3u8", bodies) == "ad"
+    assert playlist_verdict("https://cdn.example/live.m3u8", bodies) == "real"
+    assert playlist_verdict("https://cdn.example/movie.m3u8", bodies) == "real"  # long VOD is fine
+    assert playlist_verdict("https://cdn.example/master.m3u8", bodies) == "unknown"  # variant not seen yet
+    bodies["https://cdn.example/v.m3u8"] = ad
+    assert playlist_verdict("https://cdn.example/master.m3u8", bodies) == "ad"  # judged by its variant
+    bodies["https://cdn.example/v.m3u8"] = live
+    assert playlist_verdict("https://cdn.example/master.m3u8", bodies) == "real"

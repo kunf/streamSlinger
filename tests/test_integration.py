@@ -183,9 +183,13 @@ def chromium_available() -> bool:
 
 # ------------------------------------------------------------------- tests
 @pytest.mark.browser
-def test_browser_sniff_and_proxy_referer_protected_hls(origin, tmp_path):
+def test_browser_sniff_and_proxy_referer_protected_hls(origin, tmp_path, monkeypatch):
     if not chromium_available():
         pytest.skip("Chromium not launchable")
+    # The fixture is a few-second VOD; don't let the pre-roll-ad filter skip it.
+    import app.extract.browser as browser
+
+    monkeypatch.setattr(browser, "AD_MAX_SECONDS", 1)
     base, handler = origin
     player_referer = f"http://localhost:{handler.port}/player.html"
 
