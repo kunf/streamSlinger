@@ -64,7 +64,8 @@ Every stream also gets its own direct link (the copy button in *Recent*) if you 
 | `UPDATE_YTDLP_ON_START` | `true` | Updates yt-dlp on every start. Site extractors break often; keep this on. |
 | `CONFIG_DIR` | `/config` | Where the stream history (`streams.json`) and the last failure's debug screenshot live |
 | `UPSTREAM_CLIENT` | `auto` | `auto` fetches streams found by the browser with a Chrome-like connection and falls back to a plain one if refused; `httpx` always uses the plain one |
-| `SNIFF_TIMEOUT` | `35` | Seconds the headless browser spends looking for the video on a page |
+| `SNIFF_TIMEOUT` | `45` | Seconds the headless browser spends looking for the video on a page (long enough to sit through a pre-roll ad) |
+| `AD_MAX_SECONDS` | `90` | A finished stream shorter than this is treated as a pre-roll ad and skipped while waiting for the real (live) stream |
 
 ---
 

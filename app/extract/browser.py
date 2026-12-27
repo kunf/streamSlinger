@@ -13,6 +13,7 @@ import glob
 import json
 import logging
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
@@ -21,7 +22,33 @@ from . import AD_MEDIA_HINTS, ExtractTimeout, NoStreamFound, Resolved, kind_from
 
 log = logging.getLogger(__name__)
 
-SNIFF_TIMEOUT = float(os.environ.get("SNIFF_TIMEOUT", "35"))
+SNIFF_TIMEOUT = float(os.environ.get("SNIFF_TIMEOUT", "45"))
+# A finished (#EXT-X-ENDLIST) HLS playlist shorter than this is treated as a
+# pre-roll ad: keep watching the page for the real (live) stream.
+AD_MAX_SECONDS = float(os.environ.get("AD_MAX_SECONDS", "90"))
+# A master playlist whose variants we haven't seen after this long is accepted as is.
+MASTER_GRACE = 5.0
+_EXTINF = re.compile(r"#EXTINF:\s*([0-9.]+)")
+
+
+def playlist_verdict(url: str, bodies: dict[str, str]) -> str:
+    """'ad' for a short finished playlist, 'real' otherwise, 'unknown' for a
+    master playlist none of whose variants has been seen yet."""
+    body = bodies.get(url)
+    if body is None:
+        return "real"  # DASH or body unavailable: trust it
+    if "#EXT-X-STREAM-INF" in body:
+        from ..proxy import variant_urls
+
+        verdicts = {playlist_verdict(v, bodies) for v in variant_urls(body, url) if v in bodies}
+        if not verdicts:
+            return "unknown"
+        return "real" if "real" in verdicts else "ad"
+    if "#EXT-X-ENDLIST" in body:
+        total = sum(float(x) for x in _EXTINF.findall(body))
+        if total < AD_MAX_SECONDS:
+            return "ad"
+    return "real"
 # Responses whose body we peek at for a disguised HLS playlist (#EXTM3U).
 _PEEK_TYPES = {"xhr", "fetch", "other", "media", "image", "script", "stylesheet"}
 _PEEK_MAX_BYTES = 2_000_000
@@ -109,11 +136,15 @@ class _Candidate:
     url: str
     kind: str
     headers: dict[str, str] = field(default_factory=dict)
+    seen_at: float = 0.0
 
 
 @dataclass
 class _Capture:
-    manifest: _Candidate | None = None  # hls / dash
+    manifest: _Candidate | None = None  # hls / dash (the chosen one)
+    manifests: list = field(default_factory=list)  # every served hls/dash, in order
+    bodies: dict = field(default_factory=dict)  # url -> HLS playlist text seen
+    skipped_ads: list = field(default_factory=list)
     file: _Candidate | None = None  # progressive media, lower priority
     found: asyncio.Event = field(default_factory=asyncio.Event)
     file_found_at: float | None = None
@@ -289,7 +320,7 @@ async def _sniff_with_browser(browser, url: str, timeout: float) -> Resolved:
             return
         if kind == "file" and request.resource_type != "media":
             return
-        if kind != "file" and cap.manifest is not None:
+        if kind != "file" and any(c.url == request.url for c in cap.manifests):
             return
         if kind == "file" and (cap.file is not None or cap.manifest is not None):
             return
@@ -304,14 +335,35 @@ async def _sniff_with_browser(browser, url: str, timeout: float) -> Resolved:
                     headers["Cookie"] = "; ".join(f"{c['name']}={c['value']}" for c in cookies)
             except Exception:  # noqa: BLE001
                 pass
-        cand = _Candidate(request.url, kind, headers)
+        cand = _Candidate(request.url, kind, headers, time.monotonic())
         if kind == "file":
             if cap.file is None:
                 cap.file, cap.file_found_at = cand, time.monotonic()
-        elif cap.manifest is None:
-            cap.manifest = cand
-            cap.found.set()
-        log.info("sniffer captured %s %s", kind, request.url)
+        else:
+            cap.manifests.append(cand)
+        log.info("sniffer saw %s %s", kind, request.url)
+        choose()
+
+    def choose(final: bool = False) -> None:
+        """Pick the first manifest that isn't a pre-roll ad. A master playlist
+        is judged by its variants once the player fetches one."""
+        if cap.manifest is not None:
+            return
+        now = time.monotonic()
+        for c in cap.manifests:
+            verdict = playlist_verdict(c.url, cap.bodies)
+            if verdict == "unknown" and (final or now - c.seen_at > MASTER_GRACE):
+                verdict = "real"
+            if verdict == "ad":
+                if c.url not in cap.skipped_ads:
+                    cap.skipped_ads.append(c.url)
+                    log.info("sniffer skipped short ad playlist %s", c.url)
+                continue
+            if verdict == "real":
+                cap.manifest = c
+                cap.found.set()
+                log.info("sniffer chose %s %s", c.kind, c.url)
+                return
 
     async def on_response(response):
         ct = (await _safe_header(response, "content-type")).lower()
@@ -337,11 +389,14 @@ async def _sniff_with_browser(browser, url: str, timeout: float) -> Resolved:
                 if not body[:64].lstrip(b"\xef\xbb\xbf \r\n\t").startswith(b"#EXTM3U"):
                     log.info("sniffer skipped non-playlist response %s", response.url)
                     return
+                if body != b"#EXTM3U":
+                    cap.bodies[response.url] = body[:_PEEK_MAX_BYTES].decode("utf-8", errors="replace")
             await consider(response.request, kind)
+            choose()
             return
         # Disguised playlists (served as .png/.txt/.js/json, octet-stream...):
         # peek at the body for the HLS signature.
-        if cap.manifest is not None or response.status != 200 or "html" in ct or "video/" in ct:
+        if response.status != 200 or "html" in ct or "video/" in ct:
             return
         try:
             if response.request.resource_type not in _PEEK_TYPES:
@@ -354,7 +409,9 @@ async def _sniff_with_browser(browser, url: str, timeout: float) -> Resolved:
             return
         if body[:64].lstrip(b"\xef\xbb\xbf \r\n\t").startswith(b"#EXTM3U"):
             log.info("sniffer found disguised HLS playlist %s (content-type %r)", response.url, ct)
+            cap.bodies[response.url] = body.decode("utf-8", errors="replace")
             await consider(response.request, "hls")
+            choose()
 
     async def on_page(new_page):
         if new_page is not page:  # popup / new tab: almost always an ad
@@ -381,13 +438,19 @@ async def _sniff_with_browser(browser, url: str, timeout: float) -> Resolved:
     # Give autoplaying players a moment before we start clicking.
     await _wait(cap.found, min(3.0, remaining()))
     while not cap.found.is_set() and remaining() > 0:
-        # A progressive file was seen a while ago and no manifest followed: use it.
-        if cap.file_found_at is not None and time.monotonic() - cap.file_found_at > 4:
+        choose()
+        if cap.found.is_set():
             break
-        await _click_play(page)
-        await _wait(cap.found, min(3.0, remaining()))
+        # A progressive file was seen a while ago and no manifest followed: use it.
+        if cap.file_found_at is not None and not cap.manifests and time.monotonic() - cap.file_found_at > 4:
+            break
+        # While a pre-roll ad plays, don't click around: the player moves on by itself.
+        if not cap.skipped_ads:
+            await _click_play(page)
+        await _wait(cap.found, min(3.0 if not cap.skipped_ads else 1.5, remaining()))
+    choose(final=True)
 
-    chosen = cap.manifest or cap.file
+    chosen = cap.manifest or (cap.file if not cap.manifests else None)
     title = ""
     try:
         title = await asyncio.wait_for(page.title(), 2)
@@ -402,6 +465,10 @@ async def _sniff_with_browser(browser, url: str, timeout: float) -> Resolved:
             raise ExtractTimeout(f"page did not load within {timeout:.0f}s")
         if nav_error is not None:
             raise NoStreamFound(f"could not load page: {_first_line(nav_error)}")
+        if cap.skipped_ads:
+            raise NoStreamFound(
+                f"only a short ad played within {timeout:.0f}s; the real stream never started"
+            )
         raise NoStreamFound("no media stream was requested by the page")
 
     is_live = await probe_is_live(chosen.url, chosen.kind, chosen.headers)
