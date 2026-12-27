@@ -202,7 +202,7 @@ def rewrite_playlist(text: str, base_url: str, wrap: Callable[[str], str]) -> st
     return "\n".join(out) + "\n"
 
 
-IMAGE_MAGICS = (b"\x89PNG", b"GIF8", b"\xff\xd8\xff", b"BM")
+IMAGE_MAGICS = (b"\x89PNG", b"GIF8", b"\xff\xd8\xff", b"BM", b"RIFF", b"\x00\x00\x01\x00")
 
 
 def ts_sync_offset(data: bytes, packets: int = 5) -> int | None:
@@ -245,6 +245,8 @@ class Relay:
         # Chrome-fingerprinted client for streams found by the browser sniffer.
         self.chrome = chrome
         self.client_for: dict[str, str] = {}  # stream id -> "chrome" | "httpx" that worked
+        self._stripped_noted: dict[str, bool] = {}
+        self._unreadable_noted: dict[str, bool] = {}
         self.variants: dict[str, list[str]] = {}  # stream id -> sub-playlist URLs of the last master
         self.remap: dict[str, str] = {}  # expired sub-playlist URL -> its current replacement
         self.resolver = resolver
@@ -517,10 +519,11 @@ class Relay:
             return rewrite(b"".join(chunks))
 
         # Some stream sites disguise MPEG-TS segments as images by putting a
-        # small PNG/JPEG/GIF in front of them. VLC chokes on that, so cut it off.
+        # small PNG/JPEG/GIF/WebP in front of them. VLC chokes on that, so cut it off.
         disguised = False
         whole = range_header is None or range_header.replace(" ", "").lower() == "bytes=0-"
-        if whole and first.startswith(IMAGE_MAGICS):
+        seg_ct = resp.headers.get("content-type", "").lower()
+        if whole and first[:1] != b"\x47" and (first.startswith(IMAGE_MAGICS) or "image/" in seg_ct):
             while len(first) < 64 * 1024:
                 try:
                     more = await _next_chunk(raw)
@@ -530,6 +533,14 @@ class Relay:
             offset = ts_sync_offset(first)
             if offset is not None:
                 first, disguised = first[offset:], True
+                if not self._stripped_noted.get(stream.id):
+                    self._stripped_noted[stream.id] = True
+                    self.note(stream.id, "segment", "fixed", upstream,
+                              f"cut a {offset}-byte fake {seg_ct or 'image'} header off the video")
+            elif not self._unreadable_noted.get(stream.id):
+                self._unreadable_noted[stream.id] = True
+                self.note(stream.id, "segment", "unreadable", upstream,
+                          f"served as {seg_ct or 'an image'} and no video found inside: {first[:12].hex()}")
         elif first[:1] == b"\x47":
             disguised = "image/" in resp.headers.get("content-type", "")
 

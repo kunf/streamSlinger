@@ -28,6 +28,7 @@ seg0.ts
 noext
 """
 SEGMENT = bytes(range(256)) * 64  # 16 KiB
+TS = b"".join(b"\x47" + bytes([i % 256]) * 187 for i in range(40))
 
 
 class FakeCDN:
@@ -52,6 +53,12 @@ class FakeCDN:
             return httpx.Response(200, text=MEDIA, headers={"content-type": "application/x-mpegURL"})
         if path == "/live/noext":  # playlist without extension or content-type
             return httpx.Response(200, text=MEDIA, headers={"content-type": "application/octet-stream"})
+        if path in ("/live/webp-seg", "/live/opaque-seg"):
+            # Sites hide TS behind an image header on an image CDN.
+            fake = b"RIFF\x24\x00\x00\x00WEBPVP8 " + b"\x00" * 300
+            if path == "/live/opaque-seg":  # unknown header, image/* type only
+                fake = b"\x12\x34" + b"\x00" * 500
+            return httpx.Response(200, content=fake + TS, headers={"content-type": "image/webp"})
         if path == "/live/key.bin":
             return httpx.Response(200, content=b"k" * 16, headers={"content-type": "application/octet-stream"})
         if path == "/live/seg0.ts":
@@ -344,3 +351,16 @@ def test_cancelled_ids_expire():
     for rid in "abc":
         c.cancel(rid)
     assert not c.is_cancelled("a") and c.is_cancelled("b") and c.is_cancelled("c")
+
+
+@pytest.mark.parametrize("seg", ["webp-seg", "opaque-seg"])
+def test_image_disguised_segment_is_unwrapped(env, seg):
+    from app.proxy import b64url_encode
+
+    client, _, _ = env
+    s = add(client)
+    client.get(f"/s/{s['id']}/index.m3u8")
+    r = client.get(f"/s/{s['id']}/p", params={"u": b64url_encode(f"https://cdn.example/live/{seg}")})
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "video/mp2t"
+    assert r.content == TS
