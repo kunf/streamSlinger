@@ -31,6 +31,70 @@ MASTER_GRACE = 5.0
 _EXTINF = re.compile(r"#EXTINF:\s*([0-9.]+)")
 
 
+async def _fetch_text(url: str, headers: dict[str, str]) -> str | None:
+    import httpx
+
+    try:
+        async with httpx.AsyncClient(follow_redirects=True, timeout=6, headers=headers) as client:
+            r = await client.get(url)
+            return r.text if r.status_code < 400 else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+async def _media_duration(url: str, headers: dict[str, str]) -> float | None:
+    """Duration of a progressive media file via ffprobe (None if unknown)."""
+    import shutil
+
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        return None
+    h = dict(headers)
+    ua = next((h.pop(k) for k in list(h) if k.lower() == "user-agent"), None)
+    cmd = [ffprobe, "-v", "error", "-rw_timeout", "8000000"]
+    if ua:
+        cmd += ["-user_agent", ua]
+    if h:
+        cmd += ["-headers", "".join(f"{k}: {v}\r\n" for k, v in h.items())]
+    cmd += ["-show_entries", "format=duration", "-of", "csv=p=0", url]
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+        )
+        out, _ = await asyncio.wait_for(proc.communicate(), 12)
+        return float(out.decode().strip().splitlines()[0])
+    except Exception:  # noqa: BLE001 - unknown length: don't treat it as an ad
+        try:
+            proc.kill()
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+
+
+async def is_short_ad(cand, bodies: dict[str, str]) -> bool:
+    """True if the candidate is a finished stream shorter than AD_MAX_SECONDS."""
+    if cand.kind == "file":
+        d = await _media_duration(cand.url, cand.headers)
+        return d is not None and 0 < d < AD_MAX_SECONDS
+    if cand.kind != "hls":
+        return False
+    text = bodies.get(cand.url) or await _fetch_text(cand.url, cand.headers)
+    if not text:
+        return False
+    url = cand.url
+    if "#EXT-X-STREAM-INF" in text:
+        from ..proxy import variant_urls
+
+        variants = variant_urls(text, url)
+        if not variants:
+            return False
+        url = variants[0]
+        text = bodies.get(url) or await _fetch_text(url, cand.headers)
+        if not text:
+            return False
+    return playlist_verdict(url, {url: text}) == "ad"
+
+
 def playlist_verdict(url: str, bodies: dict[str, str]) -> str:
     """'ad' for a short finished playlist, 'real' otherwise, 'unknown' for a
     master playlist none of whose variants has been seen yet."""
@@ -145,6 +209,7 @@ class _Capture:
     manifests: list = field(default_factory=list)  # every served hls/dash, in order
     bodies: dict = field(default_factory=dict)  # url -> HLS playlist text seen
     skipped_ads: list = field(default_factory=list)
+    rejected: set = field(default_factory=set)  # verified ads: never choose again
     file: _Candidate | None = None  # progressive media, lower priority
     found: asyncio.Event = field(default_factory=asyncio.Event)
     file_found_at: float | None = None
@@ -322,7 +387,7 @@ async def _sniff_with_browser(browser, url: str, timeout: float) -> Resolved:
             return
         if kind != "file" and any(c.url == request.url for c in cap.manifests):
             return
-        if kind == "file" and (cap.file is not None or cap.manifest is not None):
+        if kind == "file" and (cap.file is not None or cap.manifest is not None or request.url in cap.rejected):
             return
         try:
             headers = clean_headers(await request.all_headers())
@@ -351,6 +416,8 @@ async def _sniff_with_browser(browser, url: str, timeout: float) -> Resolved:
             return
         now = time.monotonic()
         for c in cap.manifests:
+            if c.url in cap.rejected:
+                continue
             verdict = playlist_verdict(c.url, cap.bodies)
             if verdict == "unknown" and (final or now - c.seen_at > MASTER_GRACE):
                 verdict = "real"
@@ -437,20 +504,41 @@ async def _sniff_with_browser(browser, url: str, timeout: float) -> Resolved:
 
     # Give autoplaying players a moment before we start clicking.
     await _wait(cap.found, min(3.0, remaining()))
-    while not cap.found.is_set() and remaining() > 0:
-        choose()
-        if cap.found.is_set():
-            break
-        # A progressive file was seen a while ago and no manifest followed: use it.
-        if cap.file_found_at is not None and not cap.manifests and time.monotonic() - cap.file_found_at > 4:
-            break
-        # While a pre-roll ad plays, don't click around: the player moves on by itself.
-        if not cap.skipped_ads:
-            await _click_play(page)
-        await _wait(cap.found, min(3.0 if not cap.skipped_ads else 1.5, remaining()))
-    choose(final=True)
 
-    chosen = cap.manifest or (cap.file if not cap.manifests else None)
+    def open_manifests() -> bool:
+        return any(c.url not in cap.rejected and c.url not in cap.skipped_ads for c in cap.manifests)
+
+    chosen = None
+    while remaining() > 0:
+        while not cap.found.is_set() and remaining() > 0:
+            choose()
+            if cap.found.is_set():
+                break
+            # A progressive file was seen a while ago and no manifest followed: try it.
+            if cap.file_found_at is not None and not open_manifests() and time.monotonic() - cap.file_found_at > 4:
+                break
+            # While a pre-roll ad plays, don't click around: the player moves on by itself.
+            if not cap.skipped_ads:
+                await _click_play(page)
+            await _wait(cap.found, min(3.0 if not cap.skipped_ads else 1.5, remaining()))
+        choose(final=True)
+        cand = cap.manifest or (cap.file if not open_manifests() else None)
+        if cand is None:
+            break
+        # Check the candidate's real length ourselves: the page may have shown
+        # us a pre-roll ad (a short finished playlist or a short MP4).
+        if await is_short_ad(cand, cap.bodies):
+            log.info("sniffer rejected %s as a pre-roll ad (shorter than %.0fs): %s", cand.kind, AD_MAX_SECONDS, cand.url)
+            cap.rejected.add(cand.url)
+            cap.skipped_ads.append(cand.url)
+            if cand is cap.manifest:
+                cap.manifest = None
+                cap.found.clear()
+            else:
+                cap.file, cap.file_found_at = None, None
+            continue
+        chosen = cand
+        break
     title = ""
     try:
         title = await asyncio.wait_for(page.title(), 2)

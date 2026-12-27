@@ -93,6 +93,10 @@ async def _resolve(url: str) -> Resolved:
             # which on sports sites is usually a pre-roll ad: sniff instead.
             log.info("yt-dlp result for %s looks like an ad (%s); trying the browser", url, res.url)
             res = None
+        if res is not None and not _host_matches(url, YTDLP_ONLY_HOSTS) and await browser.is_short_ad(res, {}):
+            # A short finished clip from a sports page is a pre-roll ad, not the game.
+            log.info("yt-dlp result for %s is a short clip (%s); trying the browser", url, res.url)
+            res = None
         if res is not None:
             return res
     except asyncio.TimeoutError as exc:
